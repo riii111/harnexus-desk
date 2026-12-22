@@ -20,5 +20,6 @@ Harnexus Desk は複数の AI に任せた仕事をまとめて確認できる�
 
 [dotfiles の task-dispatch](https://github.com/riii111/dotfiles/tree/main/dot_codex/skills/task-dispatch) から利用します。
 初回の導入時と更新時に `~/bin/dotctl sync-agent-tools` を実行してください。
+導入後は `~/.local/bin` を PATH に追加し、`harnexus-desk-morning-report` で朝報、`harnexus-desk-dispatch-picker` で予定画面を開けます。
 
 [朝報のプレビュー](web/README.md)では架空の案件で担当への相談や回答を試せます。
