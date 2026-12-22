@@ -218,8 +218,8 @@ export function Consultation({ row, desk }: { row: Row; desk: Desk }) {
     (r) => r.worker === worker?.thread && ["reserved", "sent", "unknown"].includes(r.state),
   );
   const sending = desk.cache.busy.has(key);
-  const local = desk.cache.drafts.get(key);
-  const changed = !!local?.body && local.worker !== worker?.thread;
+  const local = desk.cache.drafts.get(key) ?? desk.state.drafts[key];
+  const changed = !!local?.body && !!worker?.sendable && local.worker !== worker.thread;
   const disabled = changed || sending || !body.trim() || busy || !worker?.sendable;
   const send = async () => {
     if (disabled) return;
@@ -275,7 +275,10 @@ export function Consultation({ row, desk }: { row: Row; desk: Desk }) {
         }}
       />
       {changed && (
-        <p className="warning">担当が変わりました。下書きの内容を確認して編集してください。</p>
+        <p className="warning">
+          {local.worker ? "担当が変わりました。" : "下書きの宛先を確認できません。"}
+          <button onClick={() => desk.edit(key, body, true)}>現在の担当宛てにする</button>
+        </p>
       )}
       {(busy || !worker?.sendable) && (
         <p className="warning">

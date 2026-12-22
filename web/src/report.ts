@@ -101,7 +101,7 @@ export type Report = {
   prGraph?: PrGraphEntry[];
   team: { id: string; state: string; body: string; answer?: string; targets: string }[];
   teamSelected?: string[];
-  drafts: Record<string, { body: string; mode: string }>;
+  drafts: Record<string, { body: string; mode: string; worker?: string | null }>;
   consultations: RequestRow[];
   questions?: Question[];
   dismissedQuestions?: Record<

@@ -43,7 +43,10 @@ export function useReport() {
   const [, redraw] = useState(0);
   const update = () => redraw((x) => x + 1);
   const { current: cache } = useRef({
+    lastOpened: null as string | null,
     revision: 0,
+    pending: new Map<string, { key: string; draft?: object; choice?: Choice }>(),
+    saving: new WeakMap<object, Promise<boolean>>(),
     request: 0,
     applied: 0,
     serialized: "",
@@ -68,6 +71,18 @@ export function useReport() {
     }
     setLoadingError("");
     const next = result.value;
+    // A POST response may be lost after delivery. Only release the submitted edit.
+    for (const [id, sent] of cache.pending) {
+      const request = next.consultations.find((r) => r.id === id);
+      const confirmed =
+        request && ["sent", "unread", "read", "closed", "stopped"].includes(request.state);
+      if (!confirmed && !next.team.some((r) => r.id === id)) continue;
+      if (sent.draft && sent.draft === cache.drafts.get(sent.key)) cache.drafts.delete(sent.key);
+      if (sent.choice && sent.choice === cache.choices.get(sent.key))
+        cache.choices.delete(sent.key);
+      if (cache.retries.get(sent.key)?.id === id) cache.retries.delete(sent.key);
+      cache.pending.delete(id);
+    }
     const serialized = JSON.stringify(next);
     if (serialized === cache.serialized) return;
     cache.serialized = serialized;
@@ -113,7 +128,17 @@ export function useReport() {
     cache.timers.delete(key);
     const value = cache.drafts.get(key);
     if (!value) return true;
-    const ok = await enqueue(key, "draft", { item: key, body: value.body, mode: value.mode });
+    const saving = cache.saving.get(value);
+    if (saving) return saving;
+    const task = enqueue(key, "draft", {
+      item: key,
+      body: value.body,
+      mode: value.mode,
+      worker: value.worker,
+    });
+    cache.saving.set(value, task);
+    const ok = await task;
+    if (!ok) cache.saving.delete(value);
     if (value === cache.drafts.get(key)) {
       value.message = ok
         ? value.body
@@ -124,10 +149,12 @@ export function useReport() {
     }
     return ok;
   }
-  function edit(key: string, body: string) {
+  function edit(key: string, body: string, confirmWorker = false) {
+    const original = cache.drafts.get(key) ?? state.drafts[key];
+    const owner = state.items.find((i) => i.key === key)?.observation?.worker?.thread;
     cache.drafts.set(key, {
       body,
-      worker: state.items.find((i) => i.key === key)?.observation?.worker?.thread,
+      worker: !confirmWorker && original?.body ? (original.worker ?? undefined) : owner,
       mode: key === "__team__" ? "質問" : "相談",
       message: body ? "下書きを保存中" : "",
     });
@@ -159,8 +186,16 @@ export function useReport() {
       if (q) {
         if (!(await saveChoice(q, choice(q)))) return;
       } else if (!(await flush(key))) return;
+      const sent = { key, draft: cache.drafts.get(key), choice: cache.choices.get(key) };
       const result = await post(path, { ...input, id });
-      if (!result) return;
+      if (!result) {
+        cache.pending.set(id, sent);
+        cache.serialized = "";
+        cache.revision++;
+        await load();
+        return;
+      }
+      cache.pending.delete(id);
       cache.retries.delete(key);
       cache.revision++;
       if (q) cache.choices.delete(key);
@@ -188,6 +223,7 @@ export function useReport() {
     if (state.items.some((i) => i.key === key && !state.excluded.includes(i.group))) select(key);
   }
   function close() {
+    cache.lastOpened = selected;
     select(null);
     requestAnimationFrame(() =>
       Array.from(document.querySelectorAll<HTMLElement>("[data-item-key]"))
@@ -210,7 +246,12 @@ export function useReport() {
   const unread = visible.filter((r) => r.unread);
   function nextUnread() {
     if (unread.length)
-      open(unread[(unread.findIndex((r) => r.item.key === selected) + 1) % unread.length].item.key);
+      open(
+        unread[
+          (unread.findIndex((r) => r.item.key === (selected ?? cache.lastOpened)) + 1) %
+            unread.length
+        ].item.key,
+      );
   }
   return {
     state,

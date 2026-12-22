@@ -93,6 +93,22 @@ test("report evidence, safe links, failed drafts and worker changes", async ({ p
   await expect(detail).toContainText("担当が変わりました");
   await expect(detail.getByRole("button", { name: "送る" })).toBeDisabled();
   await expect(detail.getByRole("link", { name: "依頼後の変更を見る ↗" })).toHaveCount(0);
+  await input.press("End");
+  await input.press("a");
+  await input.press("Meta+Enter");
+  await expect(detail.getByRole("button", { name: "送る" })).toBeDisabled();
+  expect(sends).toBe(0);
+  await detail.getByRole("button", { name: "現在の担当宛てにする" }).click();
+  await expect(detail.getByRole("button", { name: "送る" })).toBeEnabled();
+  current = {
+    ...current,
+    drafts: { [item.key]: { body: "復元した本文", mode: "相談", worker: worker.thread } },
+  };
+  await page.reload();
+  await card.click();
+  await expect(input).toHaveValue("復元した本文");
+  await input.press("Meta+Enter");
+  await expect(detail.getByRole("button", { name: "送る" })).toBeDisabled();
   expect(sends).toBe(0);
 });
 
@@ -126,4 +142,85 @@ test("team retry preserves the id until the target or text changes", async ({ pa
   expect(ids[0]).toBeTruthy();
   expect(ids[1]).toBe(ids[0]);
   expect(ids[2]).not.toBe(ids[0]);
+});
+
+test("next unread keeps cycling after closing the drawer", async ({ page }) => {
+  const items = [item, { ...item, key: "other", title: "もう一件" }];
+  const next = {
+    ...state,
+    items,
+    consultations: items.map((i) => ({
+      ...state.consultations[0],
+      state: "unread",
+      item: i.key,
+      id: i.key,
+    })),
+  };
+  await page.route("**/*", (r) =>
+    r.request().url() === url
+      ? r.fulfill({ path: "../app/morning.html", contentType: "text/html" })
+      : r.fulfill({ json: next }),
+  );
+  await page.goto(url);
+  for (const i of [...items, item]) {
+    await page.getByRole("button", { name: "次の未読" }).click();
+    await expect(page.locator("#detail h2")).toHaveText(i.title);
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("lost response reconciles only the exact submitted edit", async ({ page }) => {
+  let current = state;
+  let saves = 0;
+  await page.route("**/*", (r) => {
+    const path = r.request().url();
+    if (path === url) return r.fulfill({ path: "../app/morning.html", contentType: "text/html" });
+    if (path === url + "state") return r.fulfill({ json: current });
+    if (path === url + "draft") saves++;
+    if (path === url + "send" || path === url + "question-answer") {
+      const { id, body } = r.request().postDataJSON();
+      current = {
+        ...current,
+        consultations: [{ ...state.consultations[0], id, state: "unknown", body: body || "保留" }],
+      };
+      return r.abort();
+    }
+    return r.fulfill({ json: {} });
+  });
+  await page.goto(url);
+  await page.locator(".card").click();
+  const detail = page.locator("#detail"),
+    input = detail.getByPlaceholder("相談内容を書く");
+  for (const edit of [false, true]) {
+    saves = 0;
+    await input.fill("確認をお願いします");
+    await detail.getByRole("button", { name: "送る" }).click();
+    await expect(detail).toContainText("送信状況を確認中");
+    expect(saves).toBe(1);
+    await expect(input).toHaveValue("確認をお願いします");
+    if (edit) await input.fill("次の相談");
+    current = { ...current, consultations: [{ ...current.consultations[0], state: "read" }] };
+    await expect(detail).toContainText("既読");
+    await expect(input).toHaveValue(edit ? "次の相談" : "");
+  }
+  current = {
+    ...current,
+    questions: [
+      {
+        id: "decision",
+        item: item.key,
+        worker: worker.thread,
+        turn: "t",
+        state: "open",
+        data: { recipient: "person", kind: "decision", text: "選択" },
+      },
+    ],
+  };
+  const radio = detail.getByLabel("保留する");
+  await radio.check();
+  await detail.getByRole("button", { name: "担当に回答する" }).click();
+  await expect(detail).toContainText("送信状況を確認中");
+  await expect(radio).toBeChecked();
+  current = { ...current, consultations: [{ ...current.consultations[0], state: "sent" }] };
+  await expect(radio).not.toBeChecked();
 });
