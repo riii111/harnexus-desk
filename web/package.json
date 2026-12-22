@@ -6,8 +6,9 @@
     "build": "tsc --noEmit && vite build",
     "build:live": "tsc --noEmit && vite build --mode live && vite build --mode picker",
     "generate:live": "npm run build:live && cp dist-live/live.html ../app/morning.html && cp dist-picker/picker.html ../app/picker.html",
-    "lint": "oxlint --deny-warnings --report-unused-disable-directives .",
-    "fmt": "oxfmt . && oxlint -A all -D desk/spacing --fix .",
+    "lint": "oxlint --deny-warnings --report-unused-disable-directives",
+    "fmt": "oxfmt . && npm run fmt:spacing -- .",
+    "fmt:spacing": "oxlint -A all -D desk/spacing --fix",
     "check": "oxfmt --check . && npm run lint && node --test 'tests/*.unit.ts' && npm run build && npm run build:live && cmp dist-live/live.html ../app/morning.html && cmp dist-picker/picker.html ../app/picker.html",
     "preview": "node scripts/serve.mjs",
     "test": "playwright test"

@@ -12,6 +12,7 @@ CI でビルド結果と配布用 HTML の一致を検査する。
 direnv を使う場合は初回に `direnv allow` を実行する。
 
 ```sh
+lefthook install
 python3 -m unittest discover -s tests
 cd web
 npm ci --ignore-scripts
