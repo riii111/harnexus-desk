@@ -9,7 +9,8 @@
 
 ## 検証
 
-リポジトリのルートから実行する。
+リポジトリのルートで `nix develop` を実行する。
+direnv を使う場合は初回に `direnv allow` を実行する。
 
 ```sh
 python3 -m unittest discover -s tests
@@ -22,3 +23,10 @@ npm test
 
 実案件の朝報を起動すると担当の状態照会や統括役への通知が発生することがある。
 テストでは一時台帳と模擬の送信先を使う。
+
+## 依存関係の更新
+
+- npm と GitHub Actions は Dependabot の更新 PR を確認する。
+  依存関係の更新で朝報のビルド結果が変わった場合も配布用 HTML を再生成して検証する。
+- 開発ツールは `nix flake update nixpkgs` で更新する。
+  `nix develop` で検証してから `flake.lock` をコミットする。

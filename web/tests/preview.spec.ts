@@ -6,7 +6,7 @@ test("local preview: board, independent actions, graph and reset", async ({
   page,
   request,
 }, testInfo) => {
-  const server = spawn(process.execPath, ["serve.mjs"]);
+  const server = spawn(process.execPath, ["scripts/serve.mjs"]);
   try {
     let stderr = "";
     server.stderr.on("data", (chunk) => {

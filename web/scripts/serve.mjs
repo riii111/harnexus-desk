@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-const html = readFileSync(new URL("./dist/index.html", import.meta.url));
+const html = readFileSync(new URL("../dist/index.html", import.meta.url));
 const path = "/" + randomBytes(24).toString("hex") + "/";
 const server = createServer((req, res) => {
   if (req.headers.host !== host || req.url !== path || req.method !== "GET") {

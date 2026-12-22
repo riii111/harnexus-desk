@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graphPositions } from "./graph-layout.ts";
+import { graphPositions } from "../src/graph-layout.ts";
 
 test("positions arbitrary items, missing dependencies and cycles without overlaps", () => {
   const positions = graphPositions([
