@@ -38,7 +38,7 @@ def render(items):
                 raise ValueError(field)
     if not seen:
         raise ValueError("empty plan")
-    template = Path(__file__).with_name("picker.html").read_text()
+    template = (Path(__file__).resolve().parents[1] / "static/picker.html").read_text()
     data = json.dumps(sorted(items, key=lambda item: item["rank"])).replace(
         "<", r"\u003c"
     )

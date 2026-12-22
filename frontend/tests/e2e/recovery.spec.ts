@@ -6,6 +6,7 @@ import type { Report } from "../../src/shared/api/report";
 test.use({ channel: process.env.BROWSER_CHANNEL, viewport: { width: 1440, height: 900 } });
 
 const url = "http://127.0.0.1:18081/isolated/";
+const morningPage = { path: "../server/static/morning.html", contentType: "text/html" };
 const worker = { thread: "first", turnId: "t", sendable: true };
 const pr = {
   url: "https://github.com/example/project/pull/12",
@@ -47,7 +48,7 @@ test("report evidence, safe links, failed drafts and worker changes", async ({ p
   await page.route("**/*", (route) => {
     const path = route.request().url();
     if (path === url) {
-      return route.fulfill({ path: "../app/morning.html", contentType: "text/html" });
+      return route.fulfill(morningPage);
     }
     if (path === url + "state") return route.fulfill({ json: current });
     if (path === url + "send") sends++;
@@ -143,7 +144,7 @@ test("team retry preserves the id until the target or text changes", async ({ pa
   await page.route("**/*", (route) => {
     const path = route.request().url();
     if (path === url) {
-      return route.fulfill({ path: "../app/morning.html", contentType: "text/html" });
+      return route.fulfill(morningPage);
     }
     if (path === url + "state") return route.fulfill({ json: state });
     if (path === url + "team") {
@@ -194,9 +195,7 @@ test("next unread keeps cycling after closing the drawer", async ({ page }) => {
   };
 
   await page.route("**/*", (r) =>
-    r.request().url() === url
-      ? r.fulfill({ path: "../app/morning.html", contentType: "text/html" })
-      : r.fulfill({ json: next }),
+    r.request().url() === url ? r.fulfill(morningPage) : r.fulfill({ json: next }),
   );
   await page.goto(url);
   for (const i of [...items, item]) {
@@ -214,7 +213,7 @@ test("lost response reconciles only the exact submitted edit", async ({ page }) 
 
   await page.route("**/*", (r) => {
     const path = r.request().url();
-    if (path === url) return r.fulfill({ path: "../app/morning.html", contentType: "text/html" });
+    if (path === url) return r.fulfill(morningPage);
     if (path === url + "state") return r.fulfill({ json: current });
     if (path === url + "draft") saves++;
     if (path === url + "send" || path === url + "question-answer") {
@@ -283,7 +282,7 @@ test("only confirmed non-delivery releases the request id for an explicit retry"
 
   await page.route("**/*", (r) => {
     const path = r.request().url();
-    if (path === url) return r.fulfill({ path: "../app/morning.html", contentType: "text/html" });
+    if (path === url) return r.fulfill(morningPage);
     if (path === url + "state") return r.fulfill({ json: current });
     if (path === url + "send") {
       const { id, body } = r.request().postDataJSON();

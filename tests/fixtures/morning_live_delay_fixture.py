@@ -6,7 +6,7 @@ import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-root = Path(__file__).resolve().parents[1] / "app"
+root = Path(__file__).resolve().parents[2] / "server/morning"
 sys.path.insert(0, str(root))
 spec = importlib.util.spec_from_file_location(
     "morning_report", root / "morning-report.py"

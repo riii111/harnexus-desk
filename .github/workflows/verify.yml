@@ -16,10 +16,10 @@ jobs:
           node-version: 24
       - run: python3 -m unittest discover -s tests
       - run: npm ci --ignore-scripts
-        working-directory: web
+        working-directory: frontend
       - run: npm run check
-        working-directory: web
+        working-directory: frontend
       - run: npx --no-install playwright install --with-deps chromium
-        working-directory: web
+        working-directory: frontend
       - run: npm test
-        working-directory: web
+        working-directory: frontend
