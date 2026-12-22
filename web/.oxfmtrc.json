@@ -1,3 +1,9 @@
 {
-  "ignorePatterns": ["dist/**", "dist-live/**", "test-results/**", "package-lock.json"]
+  "ignorePatterns": [
+    "dist/**",
+    "dist-live/**",
+    "dist-picker/**",
+    "test-results/**",
+    "package-lock.json"
+  ]
 }

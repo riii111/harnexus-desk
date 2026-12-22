@@ -18,8 +18,6 @@ import {
   Columns3,
   Workflow,
   Sunrise,
-  Sun,
-  Moon,
   RotateCw,
   Search,
   GitPullRequest,
@@ -28,6 +26,7 @@ import {
   GitMerge,
   CircleHelp,
 } from "lucide-react";
+import { DeskHeader, useTheme } from "./desk-header";
 import { Button } from "./button";
 import { graphPositions } from "./graph-layout";
 import { prGraphView, type PrGraphEntry } from "./pr-graph";
@@ -317,13 +316,13 @@ function PrGraph({
 function App() {
   const snapshot = useReport();
   const current = snapshot.items.find((r) => r.item.key === snapshot.selected);
-  const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  const theme = useTheme();
   const [map, setMap] = useState(false);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    document.getElementById("live-root")!.dataset.theme = dark ? "dark" : "light";
-  }, [dark]);
+    document.getElementById("live-root")!.dataset.theme = theme.name;
+  }, [theme.name]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.composedPath()[0] as HTMLElement | undefined;
@@ -399,7 +398,7 @@ function App() {
     <MotionConfig reducedMotion="user">
       <div
         className="app"
-        data-theme={dark ? "dark" : "light"}
+        data-theme={theme.name}
         onClick={(event) => {
           if (
             snapshot.showingDetail &&
@@ -408,44 +407,24 @@ function App() {
             snapshot.close();
         }}
       >
-        <header className="flex items-center gap-3">
-          <div className="logo">
-            <Sunrise />
-          </div>
-          <h1>朝のレポート</h1>
-          <div className="ml-auto flex items-center gap-2">
-            {snapshot.notice && (
-              <small role="status" className="copy-notice">
-                {snapshot.notice}
-              </small>
-            )}
-            <small role="status">
-              {snapshot.state.refreshing
-                ? "更新中"
-                : snapshot.stamp
-                  ? new Date(snapshot.stamp).toLocaleString()
-                  : "未確認"}
+        <DeskHeader title="朝のレポート" icon={<Sunrise />} theme={theme}>
+          {snapshot.notice && (
+            <small role="status" className="copy-notice">
+              {snapshot.notice}
             </small>
-            <Button
-              variant="outline"
-              disabled={snapshot.state.refreshing}
-              onClick={snapshot.refresh}
-            >
-              <RotateCw />
-              更新
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="配色を切り替える"
-              onClick={() => {
-                setDark(!dark);
-              }}
-            >
-              {dark ? <Sun /> : <Moon />}
-            </Button>
-          </div>
-        </header>
+          )}
+          <small role="status">
+            {snapshot.state.refreshing
+              ? "更新中"
+              : snapshot.stamp
+                ? new Date(snapshot.stamp).toLocaleString()
+                : "未確認"}
+          </small>
+          <Button variant="outline" disabled={snapshot.state.refreshing} onClick={snapshot.refresh}>
+            <RotateCw />
+            更新
+          </Button>
+        </DeskHeader>
         <main>
           <div className="toolbar flex items-center gap-3">
             <div className="switch flex">
