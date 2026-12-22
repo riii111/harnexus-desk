@@ -161,17 +161,20 @@ impl App {
         }
         drop(db);
         let mut db = self.db()?;
+        // A fast reply may release the worker before another request reserves it.
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if question.is_none() {
-            let duplicate: Option<String> = db.query_row("SELECT id FROM consultations WHERE item=? AND worker=? AND head IS ? AND base IS ? AND pr IS ? AND body=? AND state IN ('reserved','unknown','sent','unread','read') ORDER BY created LIMIT 1",
+            let duplicate: Option<String> = tx.query_row("SELECT id FROM consultations WHERE item=? AND worker=? AND head IS ? AND base IS ? AND pr IS ? AND body=? AND state IN ('reserved','unknown','sent','unread','read') ORDER BY created LIMIT 1",
                 params![key,thread_id,head,base,pr_url,body], |r| r.get(0)).optional()?;
             if let Some(id) = duplicate {
                 return Ok(json!({"id":id,"reused":true}));
             }
         }
-        let created = store::reserve(&mut db,ident,key,thread_id,head,body,mode,Some(&baseline),pr_url,base,question,hold,"raw")
+        let created = store::reserve(&tx,ident,key,thread_id,head,body,mode,Some(&baseline),pr_url,base,question,hold,"raw")
             .map_err(|e| if e.downcast_ref::<rusqlite::Error>().is_some_and(|e| matches!(e, rusqlite::Error::SqliteFailure(err,_) if err.code == rusqlite::ErrorCode::ConstraintViolation)) {
                 anyhow::anyhow!("同じ担当への相談が未完了です")
             } else { e })?;
+        tx.commit()?;
         if created {
             let app = self.clone();
             let args = (
@@ -492,8 +495,8 @@ impl App {
                 let question = obs["unassignedAction"]
                     .as_str()
                     .filter(|s| !s.is_empty())
-                    .or_else(|| obs["question"].as_str())
-                    .unwrap_or(initial);
+                    .or_else(|| obs.get("question").map_or(Some(initial), Value::as_str))
+                    .unwrap_or_default();
                 if question.is_empty()
                     || data["question"] != question
                     || data["worker"] != worker["thread"]
@@ -567,7 +570,7 @@ impl App {
                     bail!("完了項目の設定が不正");
                 }
                 let mut db = self.db()?;
-                let tx = db.transaction()?;
+                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 if name == "team-selection" {
                     let raw: Option<String> = tx
                         .query_row("SELECT value FROM settings WHERE key='excluded'", [], |r| {
@@ -591,10 +594,17 @@ impl App {
                         unique.push(v.clone());
                     }
                 }
-                tx.execute("INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                    params![if name == "exclude" { "excluded" } else { "teamSelected" },json!(unique).to_string()])?;
+                store::setting(
+                    &tx,
+                    if name == "exclude" {
+                        "excluded"
+                    } else {
+                        "teamSelected"
+                    },
+                    &json!(unique),
+                )?;
                 if name == "exclude" {
-                    tx.execute("INSERT INTO settings(key,value) VALUES ('hideDone',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[data["hideDone"].to_string()])?;
+                    store::setting(&tx, "hideDone", &data["hideDone"])?;
                 }
                 tx.commit()?;
                 Ok(json!({}))
@@ -614,8 +624,9 @@ impl App {
                     bail!("相談対象を選択してください");
                 }
                 let mut db = self.db()?;
+                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 let mut targets = Vec::new();
-                let raw: Option<String> = db
+                let raw: Option<String> = tx
                     .query_row("SELECT value FROM settings WHERE key='excluded'", [], |r| {
                         r.get(0)
                     })
@@ -632,7 +643,7 @@ impl App {
                     {
                         bail!("除外中の項目は相談できません");
                     }
-                    let raw: Option<String> = db
+                    let raw: Option<String> = tx
                         .query_row(
                             "SELECT data FROM snapshots WHERE item=?",
                             [key.as_str().unwrap_or_default()],
@@ -646,16 +657,17 @@ impl App {
                     targets.push(json!({"key":key,"title":item["title"],"pr":value["pr"]}));
                 }
                 let (id, created) =
-                    store::team_reserve(&mut db, ident, &self.thread, &json!(targets), body)?;
-                db.execute(
+                    store::team_reserve(&tx, ident, &self.thread, &json!(targets), body)?;
+                tx.execute(
                     "DELETE FROM drafts WHERE item='__team__' AND body=?",
                     [body],
                 )?;
-                let count: i64 = db.query_row(
+                let count: i64 = tx.query_row(
                     "SELECT count(*) FROM team_requests WHERE report_thread=? AND state='waiting'",
                     [&self.thread],
                     |r| r.get(0),
                 )?;
+                tx.commit()?;
                 Ok(json!({"id":id,"waiting":count,"reused":!created}))
             }
             _ => bail!("不明な操作"),

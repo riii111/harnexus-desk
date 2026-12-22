@@ -22,6 +22,10 @@ def bridge(value):
 
 if name == "yq":
     print(Path(args[-1]).read_text())
+elif name == "harnexus-crew" and args == [
+    "monitor", "list", "--manifest", str(root / "manifest"), "--state", str(root / "state"), "--all"
+]:
+    print((root / "state").read_text())
 elif name == "harnexus-crew" and args[:2] == ["state", "--request"]:
     request = json.loads(Path(args[2]).read_text())
     emit({"kind": "launch", "taskId": request["taskId"], "workerThreadId": "fixture-worker"})

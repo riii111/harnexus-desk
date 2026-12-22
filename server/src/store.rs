@@ -140,7 +140,7 @@ pub(crate) fn save_draft(
     reason = "Matches the persisted consultation fields."
 )]
 pub(crate) fn reserve(
-    db: &mut Connection,
+    tx: &rusqlite::Transaction<'_>,
     id: &str,
     item: &str,
     worker: &str,
@@ -163,7 +163,6 @@ pub(crate) fn reserve(
     if !matches!(wire_format, "legacy" | "raw") {
         bail!("invalid wire format");
     }
-    let tx = db.transaction()?;
     let old = tx
         .query_row(
             "SELECT item,worker,head,body,mode,pr,base FROM consultations WHERE id=?",
@@ -206,7 +205,6 @@ pub(crate) fn reserve(
             bail!("確認事項は送信中か、回答済みです");
         }
     }
-    tx.commit()?;
     Ok(true)
 }
 
@@ -386,7 +384,7 @@ pub(crate) fn setting(db: &Connection, key: &str, value: &Value) -> Result<()> {
 }
 
 pub(crate) fn team_reserve(
-    db: &mut Connection,
+    tx: &rusqlite::Transaction<'_>,
     id: &str,
     thread: &str,
     targets: &Value,
@@ -409,7 +407,6 @@ pub(crate) fn team_reserve(
             .collect::<serde_json::Result<Vec<_>>>()?
             .join(", ")
     );
-    let tx = db.transaction()?;
     let old = tx
         .query_row(
             "SELECT report_thread,target_keys,body FROM team_requests WHERE id=?",
@@ -438,7 +435,6 @@ pub(crate) fn team_reserve(
         "INSERT INTO team_requests VALUES (?,?,?,?,'waiting',NULL,?,?)",
         params![id, thread, targets.to_string(), body, now()?, keys],
     )?;
-    tx.commit()?;
     Ok((id.to_owned(), true))
 }
 
@@ -501,9 +497,13 @@ mod tests {
     }
 
     fn reserve_test(db: &mut Connection, id: &str, item: &str, worker: &str) -> Result<bool> {
-        reserve(
-            db, id, item, worker, None, "question", "質問", None, None, None, None, false, "legacy",
-        )
+        let tx = db.transaction()?;
+        let created = reserve(
+            &tx, id, item, worker, None, "question", "質問", None, None, None, None, false,
+            "legacy",
+        )?;
+        tx.commit()?;
+        Ok(created)
     }
 
     #[test]

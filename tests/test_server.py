@@ -119,3 +119,52 @@ class ServerTest(unittest.TestCase):
         question = json.loads(self.cli("question-list"))[0]
         self.assertEqual(question["data"]["recipient"], "person")
         self.assertEqual(question["state"], "open")
+
+    def test_crew_verdict_and_live_head_are_required(self):
+        import sys
+
+        key = self.key
+        url = "https://github.com/example/desk/pull/1"
+        head, base = "a" * 40, "b" * 40
+        worker = "fixture-worker"
+        for name in ("items", "requests"):
+            (self.root / name).mkdir()
+        (self.root / "items/manual_fixture.yaml").write_text(json.dumps(
+            {"key": key, "worker_thread": worker, "pr": url}))
+        (self.root / "requests/manual_fixture.json").write_text(json.dumps(
+            {"taskId": "manual/fixture", "documentRefs": [], "completionTarget": "draft_pr"}))
+        (self.root / "fixture-config.json").write_text(json.dumps({"delay": False}))
+        self.env.update(DESK_FIXTURE_ROOT=str(self.root),
+                        HARNEXUS_CREW_MANIFEST=str(self.root / "manifest"),
+                        HARNEXUS_CREW_STATE=str(self.root / "state"))
+        stub = self.root / "cmd"
+        stub.write_text(f"#!{sys.executable}\n" + (ROOT / "tests/fixtures/desk_stub.py").read_text())
+        stub.chmod(0o700)
+        for tool in ("yq", "gh-loupe", "harnexus-crew", "harnexus"):
+            (self.root / tool).symlink_to(stub)
+        review = {"worker": worker, "reviewer": "reviewer", "matchesHead": True,
+                  "requestConfirmed": True, "turn": "completed", "return": "processed",
+                  "head": head, "base": base, "verdict": "lgtm", "source": "test", "at": 123}
+        evidence = {"task": "manual/fixture", "pr": url, "head": head, "base": base,
+                    "independentReviews": [review]}
+        state_file = self.root / "state"
+        state_file.write_text(json.dumps({"evidence": [evidence]}))
+        self.serve()
+        obs = json.loads(self.request("state")[1])["items"][0]["observation"]
+        self.assertEqual(obs["review"]["verdict"], "passed")
+        self.assertEqual(obs["pr"]["ciState"], "failure")
+        self.assertNotEqual(obs.get("completion"), "verified")
+        displayed = {"worker": worker, "pr": url, "head": "c" * 40, "base": base}
+        payload = {"item": key, "id": str(uuid.uuid4()), "body": "question",
+                   "mode": "相談", "displayed": displayed}
+        self.assertEqual(self.request("send", json.dumps(payload))[0], 409)
+        self.assertFalse((self.root / "sent.json").exists())
+        state_file.write_text(json.dumps({"evidence": [dict(evidence, head="c" * 40)]}))
+        self.assertEqual(self.request("refresh", "{}")[0], 200)
+        for _ in range(100):
+            state = json.loads(self.request("state")[1])
+            if not state["refreshing"]:
+                break
+            time.sleep(0.05)
+        self.assertFalse(state["refreshing"])
+        self.assertEqual(state["items"][0]["observation"]["review"]["verdict"], "unknown")

@@ -213,9 +213,13 @@ fn latest_message(worker: &str, turn: &Value) -> Result<Option<String>> {
     let mut page = turn.clone();
     let mut seen = HashSet::new();
     loop {
-        let items = page["items"]
-            .as_array()
-            .context("担当の報告を確認できない")?;
+        let items = match page.get("items") {
+            Some(items) => items
+                .as_array()
+                .context("担当の報告を確認できない")?
+                .as_slice(),
+            None => &[],
+        };
         if let Some(message) = items.iter().rev().find_map(|item| {
             (item["type"] == "agentMessage" && item["phase"] == wanted && nonempty(&item["text"]))
                 .then(|| item["text"].as_str().unwrap_or_default().to_owned())

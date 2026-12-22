@@ -85,6 +85,8 @@ pub(crate) fn crew_review(snapshot: &Value, key: &str, worker: &str, pr: &Value)
         .iter()
         .filter(|r| {
             r["worker"] == worker
+                && (matches[0]["task"] == key
+                    || observe::task_matches(key, &matches[0]["task"], &r["documentRefs"]))
                 && r["matchesHead"] == true
                 && r["head"] == pr["head"]
                 && sha(&r["base"])
@@ -94,10 +96,20 @@ pub(crate) fn crew_review(snapshot: &Value, key: &str, worker: &str, pr: &Value)
         return unknown();
     }
     let review = current[0];
-    let status = if review["requestConfirmed"] == true && review["turn"] == "completed" {
-        "answered"
-    } else {
-        "unknown"
+    if !review["reviewer"]
+        .as_str()
+        .is_some_and(|id| !id.trim().is_empty() && id != worker)
+    {
+        return unknown();
+    }
+    let status = match (
+        review["requestConfirmed"].as_bool(),
+        review["turn"].as_str(),
+    ) {
+        (Some(true), Some("completed")) => "answered",
+        (Some(true), Some("inProgress")) => "waiting",
+        (Some(true), Some("failed" | "interrupted" | "cancelled")) => "failed",
+        _ => "unknown",
     };
     let verdict = match (status, review["verdict"].as_str()) {
         ("answered", Some("lgtm"))
@@ -112,6 +124,8 @@ pub(crate) fn crew_review(snapshot: &Value, key: &str, worker: &str, pr: &Value)
         _ => "unknown",
     };
     let stage = match (status, verdict) {
+        ("waiting", _) => "独立レビュー中 · 次はレビュー担当",
+        ("failed", _) => "レビューが停止しました",
         ("answered", "passed") => "独立レビュー合格",
         ("answered", "changes") => "独立レビュー修正依頼",
         ("answered", _) => "レビュー回答あり · 受理未確認",
@@ -699,7 +713,7 @@ mod tests {
     #[test]
     fn review_requires_matching_version_and_unique_evidence() {
         let pr = json!({"url":"https://github.com/a/b/pull/1","head":"head","base":"base"});
-        let review = json!({"worker":"worker","head":"head","base":"a".repeat(40),"matchesHead":true,
+        let review = json!({"worker":"worker","reviewer":"reviewer","head":"head","base":"a".repeat(40),"matchesHead":true,
             "requestConfirmed":true,"turn":"completed","verdict":"lgtm","source":"record","at":123});
         let evidence = json!({"task":"a/b#1","pr":pr["url"],"head":"head","base":"base","independentReviews":[review]});
         assert_eq!(
@@ -719,6 +733,23 @@ mod tests {
             crew_review(&json!({"evidence":[]}), "gh:a/b#1", "worker", &pr)["verdict"],
             "unknown"
         );
+    }
+
+    #[test]
+    fn only_a_confirmed_independent_review_is_waiting() {
+        let pr = json!({"url":"https://github.com/a/b/pull/1","head":"head","base":"base"});
+        let stage = |reviewer: &str, confirmed: bool, head: &str| {
+            let review = json!({"worker":"worker","reviewer":reviewer,"head":head,"base":"b".repeat(40),
+                "matchesHead":true,"requestConfirmed":confirmed,"turn":"inProgress","verdict":"not_recorded"});
+            let evidence = json!({"task":"a/b#1","pr":pr["url"],"head":"head","base":"base","independentReviews":[review]});
+            crew_review(&json!({"evidence":[evidence]}), "gh:a/b#1", "worker", &pr)
+        };
+        let ongoing = stage("reviewer", true, "head");
+        assert_eq!(ongoing["status"], "waiting");
+        assert_eq!(ongoing["verdict"], "unknown");
+        assert_eq!(stage("worker", true, "head")["status"], "unknown");
+        assert_eq!(stage("reviewer", false, "head")["status"], "unknown");
+        assert_eq!(stage("reviewer", true, "old")["status"], "unknown");
     }
 
     #[test]
