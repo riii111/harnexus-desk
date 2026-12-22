@@ -6,6 +6,8 @@
 
 [dotfiles の task-dispatch](https://github.com/riii111/dotfiles/tree/main/dot_codex/skills/task-dispatch) から利用します。Python 3、Git、Harnexus、Harnexus Crew、gh-loupe と GitHub の認証が必要です。画面は 127.0.0.1 で開きます。配布する HTML はビルド済みなので利用時に Node.js は不要です。
 
+初回の導入と更新には `~/bin/dotctl sync-agent-tools` を使います。Desk の main を取得し、更新があれば `python3 scripts/install.py` が朝夕の画面と Python をまとめて切り替えます。インストール先は `$XDG_DATA_HOME/harnexus-desk`（既定は `~/.local/share/harnexus-desk`）です。再インストールには `--force` を付けます。開いている朝報は起動時の版を使い続けます。
+
 手元のチェックアウトを直接使う場合は、task-dispatch が作成した予定の JSON または朝報の JSON を指定します。
 
 ```sh
@@ -28,4 +30,4 @@ npx --no-install playwright install chromium
 npm test
 ```
 
-テストでは一時台帳と模擬の送信先を使います。dotfiles に配布する版は、検証済みのコミットに固定します。
+テストでは一時台帳と模擬の送信先を使います。CI で React をビルドし直し、生成結果と配布用 HTML の一致を確認します。
