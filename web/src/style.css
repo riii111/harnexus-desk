@@ -174,7 +174,7 @@ select {
   min-width: 0;
   padding: 0 2px;
 }
-h2 {
+.lane > h2 {
   display: flex;
   gap: 9px;
   align-items: center;

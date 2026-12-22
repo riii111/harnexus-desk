@@ -5,10 +5,10 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "build:live": "tsc --noEmit && vite build --config vite.live.config.ts",
-    "generate:live": "npm run build:live && node scripts/generate-legacy.mjs",
+    "generate:live": "npm run build:live && cp dist-live/live.html ../app/morning.html",
     "lint": "oxlint .",
     "fmt": "oxfmt .",
-    "check": "oxfmt --check . && npm run lint && node --test 'tests/*.unit.ts' && npm run build && npm run build:live && node scripts/generate-legacy.mjs --check",
+    "check": "oxfmt --check . && npm run lint && node --test 'tests/*.unit.ts' && npm run build && npm run build:live && cmp dist-live/live.html ../app/morning.html",
     "preview": "node scripts/serve.mjs",
     "test": "playwright test"
   },
