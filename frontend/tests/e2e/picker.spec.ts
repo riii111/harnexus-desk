@@ -55,7 +55,7 @@ test("single-use plan preserves the dispatch selection contract", async ({
   const path = info.outputPath("plan.json");
 
   await writeFile(path, JSON.stringify(plan));
-  const server = spawn("python3", ["../server/picker/dispatch-picker.py", path]);
+  const server = spawn("../target/debug/harnexus-desk", ["picker", path]);
   const closed = once(server, "close");
   try {
     const url = await Promise.race([

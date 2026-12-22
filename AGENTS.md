@@ -13,6 +13,10 @@ direnv を使う場合は初回に `direnv allow` を実行する。
 
 ```sh
 lefthook install
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked
 python3 -m unittest discover -s tests
 cd frontend
 npm ci --ignore-scripts
@@ -26,7 +30,7 @@ npm test
 
 ## 依存関係の更新
 
-- npm と GitHub Actions は Dependabot の更新 PR を確認する。
+- Cargo、npm と GitHub Actions は Dependabot の更新 PR を確認する。
   依存関係の更新で画面のビルド結果が変わった場合も配布用 HTML を再生成して検証する。
 - 開発ツールは `nix flake update nixpkgs` で更新する。
   `nix develop` で検証してから `flake.lock` をコミットする。

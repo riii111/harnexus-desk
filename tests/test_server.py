@@ -1,0 +1,121 @@
+"""Exercise the shipped CLI and HTTP boundary without a real Crew or Desk."""
+
+import http.client
+import json
+import os
+import sqlite3
+import subprocess
+import tempfile
+import time
+import unittest
+import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / "target/debug/harnexus-desk"
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.env = dict(os.environ, PATH=temp.name, HOME=temp.name, CODEX_THREAD_ID="fixture")
+        self.report = self.root / "report.json"
+        self.key = "manual:fixture"
+        self.report.write_text(json.dumps({"reportThread": "fixture", "items": [
+            {"key": self.key, "title": "Test", "group": "A", "summary": "Example"},
+        ]}))
+        self.cmd = [BINARY, "morning", "--desk", self.root, "--report", self.report]
+        self.path = self.root / "runs/morning/fixture.sqlite3"
+
+    def cli(self, *args, body="", ok=True):
+        result = subprocess.run([*self.cmd, *args], env=self.env, capture_output=True,
+                                text=True, input=body, timeout=10)
+        self.assertEqual(result.returncode == 0, ok, result.stderr)
+        return result.stdout.strip()
+
+    def serve(self):
+        server = subprocess.Popen([*self.cmd, "serve"], env=self.env,
+                                  text=True, stdout=subprocess.PIPE)
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(server.wait, 5)
+        self.addCleanup(server.terminate)
+        self.url = server.stdout.readline().strip()
+        self.assertTrue(self.url.startswith("http://127.0.0.1:"))
+        self.addr = urlsplit(self.url)
+        for _ in range(100):
+            status, data = self.request("state")
+            self.assertEqual(status, 200)
+            if not json.loads(data)["refreshing"]:
+                return
+            time.sleep(0.05)
+        self.fail("refresh timed out")
+
+    def request(self, name, body=None, **headers):
+        conn = http.client.HTTPConnection(self.addr.netloc, timeout=5)
+        try:
+            base = {"Origin": "http://" + self.addr.netloc, "Content-Type": "application/json"}
+            path = name if name.startswith("/") else self.addr.path + name
+            conn.request("GET" if body is None else "POST", path, body, {**base, **headers})
+            result = conn.getresponse()
+            self.assertEqual(result.getheader("Cache-Control"), "no-store")
+            return result.status, result.read()
+        finally:
+            conn.close()
+
+    def test_server_reuse_and_http_boundaries(self):
+        self.serve()
+        self.assertEqual(self.cli("start"), self.url)
+        self.assertEqual(self.request("state", Host="attacker.test")[0], 403)
+        self.assertEqual(self.request("/wrong/state")[0], 404)
+        self.assertEqual(self.request("refresh", "{}", Origin="https://attacker.test")[0], 403)
+        self.assertEqual(self.request("refresh", "{}", **{"Content-Type": "text/plain"})[0], 403)
+        self.assertEqual(self.request("refresh", " " * 32768 + "{}")[0], 409)
+        self.assertEqual(self.request("refresh", "[]")[0], 409)
+        self.assertEqual(self.request("state")[0], 200)
+        self.env["CODEX_THREAD_ID"] = "other"
+        self.cli("question-list", ok=False)
+
+    def test_recovery_does_not_resend_and_drafts_survive(self):
+        self.cli("question-list")
+        with sqlite3.connect(self.path) as db:
+            db.execute("""INSERT INTO consultations
+                (id,item,worker,body,mode,state,created,wire_format)
+                VALUES ('id',?,'w','hello','相談','reserved',1,'raw')""", (self.key,))
+            db.execute("INSERT INTO drafts VALUES (?, 'draft', '質問')", (self.key,))
+        self.serve()
+        state = json.loads(self.request("state")[1])
+        self.assertEqual(state["drafts"][self.key]["body"], "draft")
+        self.assertEqual(state["consultations"][0]["state"], "unknown")
+        self.assertFalse((self.path.stat().st_mode & 0o077))
+
+    def test_team_request_round_trip_and_repeated_reply(self):
+        self.serve()
+        ident = str(uuid.uuid4())
+        payload = json.dumps({"id": ident, "items": [self.key], "body": "team question"})
+        code, response = self.request("team", payload)
+        self.assertEqual(code, 200, response)
+        self.assertEqual(json.loads(self.cli("team-read"))["id"], ident)
+        self.cli("team-reply", ident, body="answer")
+        self.cli("team-reply", ident, body="different", ok=False)
+        state = json.loads(self.request("state")[1])
+        self.assertEqual(state["team"][0]["answer"], "answer")
+
+    def test_claim_and_escalate_preserve_recipient_and_question(self):
+        self.cli("question-list")
+        args = (self.key, "w", "t", "q")
+        with sqlite3.connect(self.path) as db:
+            db.execute("INSERT INTO snapshots VALUES (?,?,'today',NULL)",
+                       (self.key, json.dumps({"worker": {"thread": "w", "turnId": "t"}})))
+            db.execute("INSERT INTO questions(item,worker,turn,id,data) VALUES (?,?,?,?,?)",
+                       (*args, json.dumps({"recipient": "coordinator", "id": "q"})))
+        self.cli("question-claim", *args)
+        self.cli("question-claim", *args, ok=False)
+        self.cli("question-escalate", *args, body=json.dumps(
+            {"kind": "action", "text": "check", "notify": False}))
+        self.cli("question-claim", *args, ok=False)
+        question = json.loads(self.cli("question-list"))[0]
+        self.assertEqual(question["data"]["recipient"], "person")
+        self.assertEqual(question["state"], "open")
