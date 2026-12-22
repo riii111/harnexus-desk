@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { prGraphRelations, prGraphView, type PrGraphEntry } from "../src/pr-graph.ts";
+import type { PrGraphEntry } from "../../shared/api/report.ts";
+import { prGraphRelations, prGraphView } from "./pr-graph.ts";
 
 test("matches a unique branch and keeps explicit dependencies across repositories", () => {
   const branches = (base: string, head: string, repo = "a/repo") => ({

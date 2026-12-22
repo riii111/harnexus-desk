@@ -1,7 +1,9 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["unicorn", "typescript", "oxc", "import", "react", "jsx-a11y"],
-  "categories": { "correctness": "error" },
+  "categories": {
+    "correctness": "error"
+  },
   "rules": {
     "curly": ["error", "multi-line"],
     "eqeqeq": "error",
@@ -22,7 +24,7 @@
           {
             "name": "react",
             "importNames": ["useEffect", "useLayoutEffect", "useInsertionEffect"],
-            "message": "外部との同期や購読は use-external.ts の専用フックにまとめてください。"
+            "message": "外部との同期や購読は専用フックにまとめてください。"
           }
         ]
       }
@@ -31,21 +33,37 @@
       "error",
       {
         "property": "useEffect",
-        "message": "外部との同期や購読は use-external.ts の専用フックにまとめてください。"
+        "message": "外部との同期や購読は専用フックにまとめてください。"
       },
       {
         "property": "useLayoutEffect",
-        "message": "外部との同期や購読は use-external.ts の専用フックにまとめてください。"
+        "message": "外部との同期や購読は専用フックにまとめてください。"
       },
       {
         "property": "useInsertionEffect",
-        "message": "外部との同期や購読は use-external.ts の専用フックにまとめてください。"
+        "message": "外部との同期や購読は専用フックにまとめてください。"
       }
-    ]
+    ],
+    "layers/dependencies": "error"
   },
   "overrides": [
-    { "files": ["src/use-report.ts"], "rules": { "react/refs": "off" } },
-    { "files": ["src/use-external.ts"], "rules": { "no-restricted-imports": "off" } }
+    {
+      "files": ["src/features/report/use-report.ts"],
+      "rules": {
+        "react/refs": "off"
+      }
+    },
+    {
+      "files": [
+        "src/shared/hooks/use-key-down.ts",
+        "src/shared/hooks/use-dom.ts",
+        "src/features/report/use-report-polling.ts",
+        "src/pages/morning/use-live-theme.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
   ],
-  "jsPlugins": ["./scripts/spacing.mjs"]
+  "jsPlugins": ["./scripts/spacing.mjs", "./scripts/layers.mjs"]
 }

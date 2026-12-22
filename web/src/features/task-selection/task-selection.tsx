@@ -1,12 +1,7 @@
-import { ArrowUpRight, ChevronDown, Sunset, Check, Copy } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Check, Copy } from "lucide-react";
 import { useState } from "react";
-import { createRoot } from "react-dom/client";
 
-import { Button } from "./button";
-import { DeskHeader, useTheme } from "./desk-header";
-
-import "./style.css";
-import "./picker.css";
+import { Button } from "../../shared/ui/button";
 
 type PlanItem = {
   key: string;
@@ -122,8 +117,7 @@ function Group({ name, rows, ...selection }: { name: string; rows: PlanItem[] } 
   );
 }
 
-function Picker() {
-  const theme = useTheme();
+export function TaskSelection() {
   const [selected, setSelected] = useState(new Set<string>());
   const [copy, setCopy] = useState("「選んだ」をコピー");
   const toggle = (rows: PlanItem[], checked: boolean) => {
@@ -145,8 +139,7 @@ function Picker() {
     .map((r) => r.key);
 
   return (
-    <div className="planner" data-theme={theme.name}>
-      <DeskHeader title="明日の予定" icon={<Sunset />} theme={theme} />
+    <>
       <main>
         <div className="plan-list">
           {!!candidates.length && (
@@ -197,8 +190,6 @@ function Picker() {
           </Button>
         </div>
       </footer>
-    </div>
+    </>
   );
 }
-
-createRoot(document.getElementById("picker")!).render(<Picker />);

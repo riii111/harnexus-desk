@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  empty,
-  describe,
   displayed,
   type Item,
   type Question,
   type Report,
   type Observation,
-} from "../src/report.ts";
+} from "../../shared/api/report.ts";
+import { empty, describe } from "./report.ts";
 
 const worker = { thread: "worker", turnId: "t", status: "idle" };
 const pr = { url: "https://github.com/a/b/pull/1", state: "OPEN", merge: "CLEAN", ci: "CI成功" };

@@ -9,7 +9,7 @@ import {
   type Node,
 } from "@xyflow/react";
 
-import { graphPositions } from "../graph-layout";
+import { graphPositions } from "../../shared/lib/graph-layout";
 import type { Task } from "./data";
 import { PrLegend, PrMark } from "./pr-mark";
 
