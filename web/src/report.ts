@@ -1,4 +1,5 @@
 import type { PrGraphEntry } from "./pr-graph.ts";
+
 export type Worker = {
   thread?: string;
   turnId?: string;
@@ -109,6 +110,7 @@ export type Report = {
     string | { question: string; worker: string | null; turn: string | null }
   >;
 };
+
 export const empty: Report = {
   items: [],
   excluded: [],
@@ -117,11 +119,14 @@ export const empty: Report = {
   drafts: {},
   consultations: [],
 };
+
 export function identity(q: Question) {
   return { item: q.item, worker: q.worker, turn: q.turn, questionId: q.id };
 }
+
 export function displayed(item: Item) {
   const p = item.observation?.pr;
+
   return {
     worker: item.observation?.worker?.thread || null,
     pr: p?.url || null,
@@ -129,6 +134,7 @@ export function displayed(item: Item) {
     head: p?.head || null,
   };
 }
+
 export function shortTime(value: string | number) {
   return new Date(value).toLocaleString(undefined, {
     month: "numeric",
@@ -138,6 +144,7 @@ export function shortTime(value: string | number) {
     hour12: false,
   });
 }
+
 export const columns: [string, string][] = [
   ["self", "対応待ち"],
   ["work", "対応中"],
@@ -145,6 +152,7 @@ export const columns: [string, string][] = [
   ["ci", "CI・マージ待ち"],
   ["done", "完了"],
 ];
+
 export function describe(state: Report, item: Item) {
   const requests = state.consultations.filter((r) => r.item === item.key);
   const unread = requests.some((r) => r.state === "unread");
@@ -169,6 +177,7 @@ export function describe(state: Report, item: Item) {
     ) {
       return null;
     }
+
     return q;
   })();
   const allQuestionRows = (state.questions || []).filter((q) => q.item === item.key);
@@ -201,6 +210,7 @@ export function describe(state: Report, item: Item) {
         dismissed === q
       );
     }
+
     return !(
       dismissed?.question === q &&
       dismissed?.worker === (worker.thread || null) &&
@@ -230,6 +240,7 @@ export function describe(state: Report, item: Item) {
     !waiting &&
     !questionRows.some((q) => q.state === "claimed") &&
     !active;
+
   function status(item: Item) {
     const obs = item.observation || {},
       p = obs.pr,
@@ -261,13 +272,16 @@ export function describe(state: Report, item: Item) {
         (obs.reviewError ? staleLabel("レビュー", obs.reviewChecked) : "") + obs.review.stage,
       );
     }
+
     return parts.join(" · ");
   }
+
   function staleLabel(name: string, checked?: string) {
     return checked
       ? shortTime(checked) + "時点の" + name + ": "
       : "前回確認の" + name + "（時刻不明）: ";
   }
+
   function priorityStatus(): [string, boolean] {
     const requested = openDecisions[0];
     const kind =
@@ -305,8 +319,10 @@ export function describe(state: Report, item: Item) {
       return ["レビュー待ち", false];
     }
     if (column === "ci" && item.observation?.draftPhase === "ci_pending") return ["CI待ち", false];
+
     return [labels[column], column === "stopped"];
   }
+
   function classify() {
     if (waiting) return "self";
     const obs = item.observation || {},
@@ -330,12 +346,16 @@ export function describe(state: Report, item: Item) {
     ) {
       return "ci";
     }
+
     return "stopped";
   }
+
   const column = classify();
+
   function itemSummary(item: Item) {
     const decisions = openDecisions,
       handoff = item.observation?.handoff;
+
     return (
       openQuestions.find((q) => q.data.recipient !== "coordinator")?.data.text ||
       (openQuestions.length ? "統括役の振り分け待ち" : "") ||
@@ -356,6 +376,7 @@ export function describe(state: Report, item: Item) {
             : "")
     );
   }
+
   return {
     item,
     column: column,
@@ -371,4 +392,5 @@ export function describe(state: Report, item: Item) {
     history: requests,
   };
 }
+
 export type Row = ReturnType<typeof describe>;

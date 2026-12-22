@@ -33,5 +33,6 @@ export function graphPositions<T extends string | number>(
     positions.set(item.id, [index * 277, level * 198]);
     counts.set(level, index + 1);
   }
+
   return positions;
 }

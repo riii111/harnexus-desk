@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+
 const html = readFileSync(new URL("../dist/index.html", import.meta.url));
 const path = "/" + randomBytes(24).toString("hex") + "/";
 const server = createServer((req, res) => {
   if (req.headers.host !== host || req.url !== path || req.method !== "GET") {
     res.writeHead(404).end();
+
     return;
   }
   res
@@ -19,6 +21,7 @@ const server = createServer((req, res) => {
     .end(html);
 });
 let host;
+
 server.listen(0, "127.0.0.1", () => {
   host = "127.0.0.1:" + server.address().port;
   console.log("http://" + host + path);

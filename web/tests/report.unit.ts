@@ -31,12 +31,16 @@ const reply = {
   body: "相談",
   decision: "基点？",
 };
+
 function row(observation: Observation, patch: Partial<Report> = {}, extra: Partial<Item> = {}) {
   const item = { key: "a", group: "A", title: "案件", observation, ...extra };
+
   return describe({ ...empty, items: [item], ...patch }, item);
 }
+
 test("a verified result needs evidence about questions and the current worker", () => {
   const done = { completion: "verified", worker, question: null };
+
   assert.equal(row({ completion: "verified" }).column, "stopped");
   assert.equal(row(done).column, "done");
   assert.equal(row(done, {}, { error: "取得失敗" }).column, "stopped");
@@ -49,18 +53,24 @@ test("a verified result needs evidence about questions and the current worker", 
   );
   assert.equal(row({ ...done, unassignedAction: "確認" }).column, "self");
 });
+
 test("unread answers are independent from unresolved questions, including prior workers", () => {
   const obs = { completion: "verified", worker, question: "基点？" };
   const state = { questions: [question], consultations: [reply] };
+
   assert.equal(row(obs, state).column, "work");
   assert.equal(row(obs, state).unread, true);
   assert.equal(
     row(obs, { ...state, questions: [{ ...question, state: "completed" }] }).column,
     "done",
   );
+
   const open = { ...state, questions: [{ ...question, state: "open" }] };
+
   assert.equal(row({ ...obs, worker: { ...worker, turnId: "new" } }, open).column, "self");
+
   const moved = row({ ...obs, worker: { ...worker, thread: "other" }, question: null }, open);
+
   assert.equal(moved.column, "done");
   assert.equal(moved.unread, true);
   assert.equal(moved.questions.length, 0);
@@ -68,8 +78,10 @@ test("unread answers are independent from unresolved questions, including prior 
   assert.equal(row(obs, { consultations: [reply] }).column, "self");
   assert.equal(row(obs, { consultations: [{ ...reply, state: "closed" }] }).column, "done");
 });
+
 test("draft, review and CI reflect the observed stage", () => {
   const obs = { question: null, pr };
+
   assert.equal(row(obs).column, "ci");
   assert.equal(row({ ...obs, pr: { ...pr, draft: true } }).column, "stopped");
   assert.equal(
@@ -91,6 +103,7 @@ test("draft, review and CI reflect the observed stage", () => {
   assert.equal(row({ question: null, prRequired: true }).status, "PR未作成");
   assert.equal(row({ question: null, handoff: { state: "claimed" } }).column, "work");
 });
+
 test("stale labels use each source's own timestamp", () => {
   const time = "2026-04-05T08:00:00Z";
   const r = row({
@@ -102,6 +115,7 @@ test("stale labels use each source's own timestamp", () => {
     reviewError: "error",
     pr: { ...pr, draft: true, ciStale: true, ciChecked: time },
   });
+
   assert.match(r.status, /時点のCI結果/);
   assert.match(r.status, /時点のレビュー/);
   assert.match(r.status, /時点の担当の状態/);

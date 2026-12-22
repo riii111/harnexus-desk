@@ -24,7 +24,7 @@ import {
   CircleHelp,
 } from "lucide-react";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { Button } from "./button";
@@ -33,12 +33,14 @@ import { Detail, Modal } from "./detail";
 import { graphPositions } from "./graph-layout";
 import { prGraphView, type PrGraphEntry } from "./pr-graph";
 import type { Row } from "./report";
+import { useKeyDown, useLiveTheme } from "./use-external";
 import { useReport } from "./use-report";
 
 import "@xyflow/react/dist/style.css";
 import "./style.css";
 
 type GraphNode = Node<{ entry: PrGraphEntry; onSelect: () => void; cyclic: boolean }, "live">;
+
 function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
   const status =
     entry.snapshot?.state === "MERGED"
@@ -72,6 +74,7 @@ function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
     entry.snapshot?.merge === "DIRTY" ? "競合" : "",
     entry.error || (cyclic ? "関係が循環しています" : ""),
   ].filter(Boolean);
+
   return (
     <button className="prnode" onClick={onSelect}>
       <Handle type="target" position={Position.Top} />
@@ -97,9 +100,11 @@ function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
     </button>
   );
 }
+
 const graphNodeTypes = { live: LiveNode };
 
 type DependencyEdge = Edge<{ lane: number }, "dependency">;
+
 function DependencyWire({
   id,
   sourceX,
@@ -111,6 +116,7 @@ function DependencyWire({
 }: EdgeProps<DependencyEdge>) {
   const lane = data!.lane;
   const path = `M ${sourceX} ${sourceY} H ${sourceX + 16} V ${sourceY + 95} H ${lane} V ${targetY + 95} H ${targetX - 16} V ${targetY} H ${targetX}`;
+
   return (
     <BaseEdge
       id={id}
@@ -120,6 +126,7 @@ function DependencyWire({
     />
   );
 }
+
 const graphEdgeTypes = { dependency: DependencyWire };
 
 function PrGraph({
@@ -134,14 +141,11 @@ function PrGraph({
   open: (key: string) => void;
 }) {
   const [selected, select] = useState<string>();
-  useEffect(() => {
-    if (!selected) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") select(undefined);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [selected]);
+
+  useKeyDown(document, (event) => {
+    if (selected && event.key === "Escape") select(undefined);
+  });
+
   const { byUrl, parents, cyclic, shown, visibleParents, visibleDependencies } = prGraphView(
     allEntries,
     entries,
@@ -149,6 +153,7 @@ function PrGraph({
   const positions = graphPositions(
     entries.map((entry) => {
       const id = entry.url.toLowerCase();
+
       return {
         id,
         parents: [parents.get(id)].filter((value): value is string => !!value),
@@ -158,6 +163,7 @@ function PrGraph({
   const nodes: GraphNode[] = entries.map((entry) => {
     const id = entry.url.toLowerCase(),
       [x, y] = positions.get(id)!;
+
     return {
       id,
       type: "live",
@@ -224,6 +230,7 @@ function PrGraph({
       blockers.push("マージ可否を確認");
     }
   }
+
   return (
     <div className="map">
       <div className="legend">
@@ -325,31 +332,28 @@ function App() {
   const [map, setMap] = useState(false);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    document.getElementById("live-root")!.dataset.theme = theme.name;
-  }, [theme.name]);
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.composedPath()[0] as HTMLElement | undefined;
-      if (
-        event.key !== "/" ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        target?.isContentEditable ||
-        target?.closest("input, textarea, select, [contenteditable=true]")
-      ) {
-        return;
-      }
-      event.preventDefault();
-      searchRef.current?.focus();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+
+  useLiveTheme(theme.name);
+
+  useKeyDown(document, (event) => {
+    const target = event.composedPath()[0] as HTMLElement | undefined;
+    if (
+      event.key !== "/" ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      target?.isContentEditable ||
+      target?.closest("input, textarea, select, [contenteditable=true]")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    searchRef.current?.focus();
+  });
+
   const term = query.trim().toLowerCase();
   const matchesRow = ({ item, priority, summary, status, kinds }: Row) =>
     [
@@ -389,6 +393,7 @@ function App() {
       .join(" ")
       .toLowerCase()
       .includes(term);
+
     return (
       matchesEntry ||
       eligible.some(
@@ -400,6 +405,7 @@ function App() {
   });
   const done = visible.filter((row) => row.column === "done").length;
   const colors = ["orange", "blue", "red", "cyan", "green"];
+
   return (
     <MotionConfig reducedMotion="user">
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- 詳細側で Escape を処理するため、背景ではクリックだけを扱う。 */}
@@ -492,6 +498,7 @@ function App() {
               <div className="board">
                 {snapshot.columns.map(([key, label], index) => {
                   const group = visible.filter((row) => row.column === key);
+
                   return (
                     <section key={key} className="lane">
                       <h2>
@@ -522,6 +529,7 @@ function App() {
                                 : status === "Open"
                                   ? GitPullRequest
                                   : CircleHelp;
+
                         return (
                           <motion.article
                             key={item.key}
@@ -612,4 +620,5 @@ function App() {
     </MotionConfig>
   );
 }
+
 createRoot(document.getElementById("live-root")!).render(<App />);

@@ -16,6 +16,7 @@ function prStatus(t: Task): keyof typeof marks {
 export function PrMark({ task, compact = false }: { task: Task; compact?: boolean }) {
   const status = prStatus(task);
   const Icon = marks[status];
+
   return (
     <span
       className={`pr-mark ${status}${compact ? " compact" : ""}`}

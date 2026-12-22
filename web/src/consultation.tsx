@@ -15,12 +15,14 @@ import type { Desk } from "./use-report";
 export function External({ href, children }: { href: string; children: ReactNode }) {
   const u = URL.parse(href);
   if (!u || u.origin !== "https://github.com" || u.username || u.password) return <>{children}</>;
+
   return (
     <a href={href} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   );
 }
+
 export function Text({ text }: { text: string }) {
   const parts: ReactNode[] = [];
   let cursor = 0;
@@ -38,6 +40,7 @@ export function Text({ text }: { text: string }) {
     );
     cursor = m.index! + (m[2] ? m[0].length : raw.length);
   }
+
   return (
     <>
       {parts}
@@ -61,6 +64,7 @@ export function QuestionForm({ q, item, desk }: { q: Question; item: Item; desk:
   const locked = disabled || desk.cache.busy.has(key);
   const options: Option[] = [...(data.options || []), { text: "その他（自由入力）" }];
   if (!data.options?.some((o) => o.kind === "hold")) options.push({ text: "保留する" });
+
   return (
     <section className="question">
       <h3>{data.text}</h3>
@@ -78,6 +82,7 @@ export function QuestionForm({ q, item, desk }: { q: Question; item: Item; desk:
               {options.map((option, i) => {
                 const extra = i - (data.options?.length || 0);
                 const value = extra === 0 ? "__other__" : extra === 1 ? "__hold__" : option.text;
+
                 return (
                   <label key={value}>
                     <input
@@ -128,6 +133,7 @@ export function QuestionForm({ q, item, desk }: { q: Question; item: Item; desk:
     </section>
   );
 }
+
 function Sent({
   r,
   item,
@@ -165,6 +171,7 @@ function Sent({
   const repo = r.pr?.match(/^(https:\/\/github\.com\/[^/]+\/[^/]+)\/pull\/\d+\/?$/)?.[1];
   const sha = (s?: string) => !!s && /^[0-9a-f]{40}$/.test(s);
   const mark = (state: string) => desk.change("mark", { id: r.id, state });
+
   return (
     <section className="conversation">
       <div className="mine">
@@ -209,6 +216,7 @@ function Sent({
     </section>
   );
 }
+
 export function Consultation({ row, desk }: { row: Row; desk: Desk }) {
   const { item, history } = row,
     key = item.key,
@@ -242,6 +250,7 @@ export function Consultation({ row, desk }: { row: Row; desk: Desk }) {
     desk.copy(text);
     desk.message("担当チャットを開く", "朝報のチャットに次を送ってください。\n" + text);
   };
+
   return (
     <section className="thread">
       <div className="tools">
