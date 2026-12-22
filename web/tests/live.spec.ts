@@ -90,7 +90,7 @@ test("live page uses isolated server data and preserves drafts", async ({ page }
     await draft.dispatchEvent("keydown", { key: "Enter", metaKey: true, isComposing: true });
     expect(posts.filter((url) => url.endsWith("/send"))).toHaveLength(beforeSend);
     await draft.press("Meta+Enter");
-    await expect(detail).toContainText("架空の修正を相談");
+    await expect(detail.locator(".mine").last()).toContainText("架空の修正を相談");
     expect(posts.filter((url) => url.endsWith("/send"))).toHaveLength(beforeSend + 1);
     await page.screenshot({
       path: testInfo.outputPath("live-detail-light.png"),

@@ -34,65 +34,9 @@ import { prGraphView, type PrGraphEntry } from "./pr-graph";
 import "@xyflow/react/dist/style.css";
 import "./style.css";
 
-type Item = {
-  key: string;
-  group: string;
-  title: string;
-  error?: string;
-  observation?: {
-    pr?: {
-      url?: string;
-      state?: string;
-      draft?: boolean;
-      merge?: string;
-      ci?: string;
-      ciStale?: boolean;
-    };
-    prUrl?: string;
-    prRequired?: boolean;
-  };
-};
-type Row = {
-  item: Item;
-  column: string;
-  priority: [string, boolean];
-  unread: boolean;
-  summary?: string;
-  status: string;
-  hasDraft: boolean;
-  kinds: string[];
-};
-type Snapshot = {
-  state: {
-    excluded: string[];
-    hideDone?: boolean;
-    refreshing: boolean;
-    prGraph?: PrGraphEntry[];
-    team?: { state: string }[];
-  };
-  selected: string | null;
-  showingDetail: boolean;
-  columns: [string, string][];
-  stamp: string;
-  failure: string;
-  notice: string;
-  items: Row[];
-};
-type Bridge = {
-  snapshot: () => Snapshot;
-  open: (key: string) => void;
-  close: () => void;
-  scope: () => void;
-  team: () => void;
-  nextUnread: () => void;
-  missing: () => void;
-  refresh: () => void;
-  theme: () => void;
-};
-declare global {
-  var morningLive: Bridge;
-}
-
+import { useReport } from "./use-report";
+import { Detail, Modal } from "./detail";
+import type { Row } from "./report";
 type GraphNode = Node<{ entry: PrGraphEntry; onSelect: () => void; cyclic: boolean }, "live">;
 function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
   const status =
@@ -371,7 +315,8 @@ function PrGraph({
 }
 
 function App() {
-  const [snapshot, setSnapshot] = useState(() => morningLive.snapshot());
+  const snapshot = useReport();
+  const current = snapshot.items.find((r) => r.item.key === snapshot.selected);
   const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const [map, setMap] = useState(false);
   const [query, setQuery] = useState("");
@@ -379,12 +324,6 @@ function App() {
   useEffect(() => {
     document.getElementById("live-root")!.dataset.theme = dark ? "dark" : "light";
   }, [dark]);
-  useEffect(() => {
-    const update = () => setSnapshot(morningLive.snapshot());
-    document.addEventListener("morning-state", update);
-    update();
-    return () => document.removeEventListener("morning-state", update);
-  }, []);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.composedPath()[0] as HTMLElement | undefined;
@@ -466,7 +405,7 @@ function App() {
             snapshot.showingDetail &&
             !(event.target as HTMLElement).closest("button, a, article")
           )
-            morningLive.close();
+            snapshot.close();
         }}
       >
         <header className="flex items-center gap-3">
@@ -490,7 +429,7 @@ function App() {
             <Button
               variant="outline"
               disabled={snapshot.state.refreshing}
-              onClick={morningLive.refresh}
+              onClick={snapshot.refresh}
             >
               <RotateCw />
               更新
@@ -500,7 +439,6 @@ function App() {
               size="icon"
               aria-label="配色を切り替える"
               onClick={() => {
-                morningLive.theme();
                 setDark(!dark);
               }}
             >
@@ -530,13 +468,13 @@ function App() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
-            <Button variant="outline" onClick={morningLive.scope}>
+            <Button variant="outline" onClick={snapshot.scope}>
               フィルター
             </Button>
             {snapshot.items.filter(
               ({ item }) => !snapshot.state.excluded.includes(item.group) && item.error,
             ).length > 0 && (
-              <Button variant="outline" onClick={morningLive.missing}>
+              <Button variant="outline" onClick={snapshot.missing}>
                 未取得{" "}
                 {
                   snapshot.items.filter(
@@ -549,7 +487,7 @@ function App() {
             {snapshot.items.some(
               (row) => row.unread && !snapshot.state.excluded.includes(row.item.group),
             ) && (
-              <Button variant="outline" onClick={morningLive.nextUnread}>
+              <Button variant="outline" onClick={snapshot.nextUnread}>
                 次の未読
               </Button>
             )}
@@ -560,7 +498,7 @@ function App() {
               entries={graph}
               allEntries={snapshot.state.prGraph || []}
               items={eligible}
-              open={morningLive.open}
+              open={snapshot.open}
             />
           ) : (
             <LayoutGroup>
@@ -607,14 +545,14 @@ function App() {
                             aria-label={item.title + "の詳細を開く"}
                             data-item-key={item.key}
                             className={`card ${snapshot.showingDetail && snapshot.selected === item.key ? "selected" : ""}`}
-                            onClick={() => morningLive.open(item.key)}
+                            onClick={() => snapshot.open(item.key)}
                             onKeyDown={(event) => {
                               if (
                                 event.target === event.currentTarget &&
                                 (event.key === "Enter" || event.key === " ")
                               ) {
                                 event.preventDefault();
-                                morningLive.open(item.key);
+                                snapshot.open(item.key);
                               }
                             }}
                           >
@@ -675,21 +613,16 @@ function App() {
           <div className="ml-auto">
             {done} / {visible.length} 完了
           </div>
-          <Button onClick={morningLive.team}>
+          <Button onClick={snapshot.team}>
             {snapshot.state.team?.some((row) => row.state === "unread")
               ? "統括役から回答"
               : "統括役に相談"}
           </Button>
         </footer>
       </div>
+      {current && <Detail key={current.item.key} desk={snapshot} row={current} />}
+      {snapshot.modal && <Modal desk={snapshot} />}
     </MotionConfig>
   );
 }
-
-const host = document.getElementById("live-root")!;
-const shadow = host.attachShadow({ mode: "open" });
-const css = document.getElementById("live-css") as HTMLTemplateElement;
-shadow.append(css.content.cloneNode(true));
-const root = document.createElement("div");
-shadow.append(root);
-createRoot(root).render(<App />);
+createRoot(document.getElementById("live-root")!).render(<App />);

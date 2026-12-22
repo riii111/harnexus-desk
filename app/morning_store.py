@@ -16,6 +16,17 @@ def connect(path):
         CREATE TABLE IF NOT EXISTS drafts (
             item TEXT PRIMARY KEY, body TEXT NOT NULL, mode TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS draft_workers (
+            item TEXT PRIMARY KEY, worker TEXT NOT NULL
+        );
+        CREATE TRIGGER IF NOT EXISTS clear_draft_worker AFTER DELETE ON drafts
+        BEGIN
+            DELETE FROM draft_workers WHERE item=OLD.item;
+        END;
+        CREATE TRIGGER IF NOT EXISTS reset_draft_worker AFTER UPDATE ON drafts
+        BEGIN
+            DELETE FROM draft_workers WHERE item=OLD.item;
+        END;
         CREATE TABLE IF NOT EXISTS consultations (
             id TEXT PRIMARY KEY, item TEXT NOT NULL, worker TEXT NOT NULL,
             head TEXT, body TEXT NOT NULL, mode TEXT NOT NULL, state TEXT NOT NULL,
@@ -65,7 +76,7 @@ def connect(path):
     return db
 
 
-def save_draft(db, item, body, mode="質問"):
+def save_draft(db, item, body, mode="質問", worker=None):
     if mode not in ("質問", "修正依頼", "相談"):
         raise ValueError("invalid mode")
     with db:
@@ -73,6 +84,8 @@ def save_draft(db, item, body, mode="質問"):
             "INSERT INTO drafts VALUES (?, ?, ?) ON CONFLICT(item) DO UPDATE SET body=excluded.body, mode=excluded.mode",
             (item, body, mode),
         )
+        if body and worker:
+            db.execute("INSERT INTO draft_workers VALUES (?, ?)", (item, worker))
 
 
 def reserve(
@@ -158,11 +171,7 @@ def delivery(db, request_id, state, turn=None):
             (state, turn, request_id),
         ).rowcount
         if count and state == "sent":
-            finish_question(db, request_id)
-            db.execute(
-                "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
-                (request_id, request_id, request_id),
-            )
+            finish_delivery(db, request_id)
         if count and state == "not_sent":
             db.execute(
                 "UPDATE questions SET pending=NULL WHERE pending=?", (request_id,)
@@ -170,7 +179,17 @@ def delivery(db, request_id, state, turn=None):
         return bool(count)
 
 
-def finish_question(db, request_id):
+def finish_delivery(db, request_id):
+    db.execute(
+        """DELETE FROM drafts WHERE EXISTS (
+            SELECT 1 FROM consultations AS c
+            LEFT JOIN draft_workers AS w ON w.item = c.item
+            WHERE c.id = ? AND c.item = drafts.item
+              AND c.body = drafts.body AND c.mode = drafts.mode
+              AND (w.worker IS NULL OR w.worker = c.worker)
+        )""",
+        (request_id,),
+    )
     row = db.execute(
         "SELECT answer FROM questions WHERE pending=?", (request_id,)
     ).fetchone()
@@ -211,11 +230,7 @@ def reconciled(db, request_id, turn):
             (turn, request_id),
         ).rowcount
         if changed:
-            finish_question(db, request_id)
-            db.execute(
-                "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
-                (request_id, request_id, request_id),
-            )
+            finish_delivery(db, request_id)
         return bool(changed)
 
 
@@ -228,11 +243,7 @@ def answer_uncertain_turn(db, request_id, turn, text, decision=None):
             (text, decision, turn, request_id, turn),
         ).rowcount
         if changed:
-            finish_question(db, request_id)
-            db.execute(
-                "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
-                (request_id, request_id, request_id),
-            )
+            finish_delivery(db, request_id)
         return bool(changed)
 
 

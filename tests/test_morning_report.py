@@ -69,6 +69,21 @@ class MorningReportTest(unittest.TestCase):
         with self.app.db() as db:
             store.snapshot(db, KEY, observation, observation["checked"])
 
+    def test_draft_keeps_its_recipient_across_reassignment_and_old_clients(self):
+        data = {"item": KEY, "body": "相談", "mode": "相談", "worker": "worker"}
+        self.app.action("draft", data)
+        with self.app.db() as db:
+            store.snapshot(db, KEY, {"worker": {"thread": "other"}}, "now")
+        self.assertEqual(self.app.state()["drafts"][KEY]["worker"], "worker")
+        with self.app.db() as db:
+            store.save_draft(db, KEY, "old client")
+        self.assertIsNone(self.app.state()["drafts"][KEY]["worker"])
+        self.app.action("draft", data)
+        with self.app.db() as db:
+            db.execute("DELETE FROM drafts WHERE item=?", (KEY,))
+        self.assertNotIn(KEY, self.app.state()["drafts"])
+        self.app.action("draft", data)
+
     def test_restore_question_requires_same_worker_turn_and_question(self):
         observation = {
             "worker": {"thread": "worker", "turnId": "turn"},

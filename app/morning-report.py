@@ -150,8 +150,10 @@ class App:
                 row["item"]: dict(row) for row in db.execute("SELECT * FROM snapshots")
             }
             drafts = {
-                row["item"]: {"body": row["body"], "mode": row["mode"]}
-                for row in db.execute("SELECT * FROM drafts")
+                row["item"]: {"body": row["body"], "mode": row["mode"], "worker": row["worker"]}
+                for row in db.execute(
+                    "SELECT * FROM drafts LEFT JOIN draft_workers USING (item)"
+                )
             }
             consultations = [
                 {
@@ -982,7 +984,11 @@ class App:
             if key != "__team__":
                 self.item(key)
             with self.db() as db:
-                store.save_draft(db, key, text(data.get("body")), data.get("mode"))
+                worker = data.get("worker")
+                store.save_draft(
+                    db, key, text(data.get("body")), data.get("mode"),
+                    text(worker, 512) if worker is not None else None,
+                )
             return {}
         if name == "send":
             return self.send(data)
