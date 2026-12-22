@@ -5,8 +5,6 @@ import { identity, shortTime, type Row } from "./report";
 import { useKeyDown, useScrollPosition, useModalDialog } from "./use-external";
 import type { Desk } from "./use-report";
 
-import "./detail.css";
-
 function Report({ row, desk }: { row: Row; desk: Desk }) {
   const { item, column } = row,
     obs = item.observation,

@@ -38,6 +38,7 @@ import { useReport } from "./use-report";
 
 import "@xyflow/react/dist/style.css";
 import "./style.css";
+import "./detail.css";
 
 type GraphNode = Node<{ entry: PrGraphEntry; onSelect: () => void; cyclic: boolean }, "live">;
 
