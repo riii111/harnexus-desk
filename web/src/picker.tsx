@@ -1,8 +1,10 @@
+import { ArrowUpRight, ChevronDown, Sunset, Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowUpRight, ChevronDown, Sunset, Check, Copy } from "lucide-react";
+
 import { Button } from "./button";
 import { DeskHeader, useTheme } from "./desk-header";
+
 import "./style.css";
 import "./picker.css";
 
@@ -16,6 +18,7 @@ type PlanItem = {
   rank: number;
   progress?: string;
 };
+
 const plan: PlanItem[] = JSON.parse(document.getElementById("plan")!.textContent!);
 const priorities = new Map(
   [...new Set(plan.map((row) => row.rank))].map((rank, i) => [rank, i + 1]),
@@ -24,12 +27,15 @@ const candidates = plan.filter((row) => row.status !== "続行見込み");
 const continuing = plan.filter((row) => row.status === "続行見込み");
 const approved = candidates.filter((row) => row.status === "承認済み").length;
 const groups = new Map<string, PlanItem[]>();
+
 for (const row of candidates) {
   if (!groups.has(row.group)) groups.set(row.group, []);
   groups.get(row.group)!.push(row);
 }
+
 const bulkAllowed = (row: PlanItem) => row.status === "OK待ち" || row.status === "追加候補";
 const selectable = (row: PlanItem) => bulkAllowed(row) || row.status === "未割当・追加候補";
+
 type Selection = { selected: Set<string>; toggle: (items: PlanItem[], checked: boolean) => void };
 
 function Bulk({ rows, selected, toggle }: { rows: PlanItem[] } & Selection) {
@@ -37,6 +43,7 @@ function Bulk({ rows, selected, toggle }: { rows: PlanItem[] } & Selection) {
   if (!targets.length) return null;
   const all = targets.every((r) => selected.has(r.key));
   const mixed = !all && rows.some((r) => selected.has(r.key));
+
   return (
     <label className="bulk">
       <input
@@ -57,6 +64,7 @@ function Candidate({ row, selected, toggle }: { row: PlanItem } & Selection) {
   const active = selectable(row);
   const [repo, issue] = row.key.slice(3).split("#");
   const title = <strong>{row.task}</strong>;
+
   return (
     <article className={selected.has(row.key) ? "chosen" : ""}>
       <div className="plan-meta">
@@ -94,9 +102,11 @@ function Candidate({ row, selected, toggle }: { row: PlanItem } & Selection) {
     </article>
   );
 }
+
 function Group({ name, rows, ...selection }: { name: string; rows: PlanItem[] } & Selection) {
   const choices = rows.filter(selectable);
   const count = choices.filter((r) => selection.selected.has(r.key)).length;
+
   return (
     <details aria-label={name}>
       <summary>
@@ -111,6 +121,7 @@ function Group({ name, rows, ...selection }: { name: string; rows: PlanItem[] } 
     </details>
   );
 }
+
 function Picker() {
   const theme = useTheme();
   const [selected, setSelected] = useState(new Set<string>());
@@ -122,6 +133,7 @@ function Picker() {
         if (checked) next.add(row.key);
         else next.delete(row.key);
       }
+
       return next;
     });
     setCopy("「選んだ」をコピー");
@@ -131,6 +143,7 @@ function Picker() {
     .flat()
     .filter((r) => selected.has(r.key))
     .map((r) => r.key);
+
   return (
     <div className="planner" data-theme={theme.name}>
       <DeskHeader title="明日の予定" icon={<Sunset />} theme={theme} />
@@ -187,4 +200,5 @@ function Picker() {
     </div>
   );
 }
+
 createRoot(document.getElementById("picker")!).render(<Picker />);

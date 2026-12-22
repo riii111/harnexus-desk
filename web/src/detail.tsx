@@ -1,14 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
+
 import { Consultation, QuestionForm, External, Text } from "./consultation";
 import { identity, shortTime, type Row } from "./report";
+import { useKeyDown, useScrollPosition, useModalDialog } from "./use-external";
 import type { Desk } from "./use-report";
-import "./detail.css";
 
 function Report({ row, desk }: { row: Row; desk: Desk }) {
   const { item, column } = row,
     obs = item.observation,
     raw = obs?.worker?.report;
-  if (!raw)
+  if (!raw) {
     return (
       item.summary && (
         <section className="thread">
@@ -23,6 +24,7 @@ function Report({ row, desk }: { row: Row; desk: Desk }) {
         </section>
       )
     );
+  }
   const completed = column === "done",
     original = raw.replace(/^朝報結果: [^\r\n]*\r?\n?/gm, "").trim();
   const content = (
@@ -36,8 +38,9 @@ function Report({ row, desk }: { row: Row; desk: Desk }) {
             /^(?:(?:作業|実装|対応)(?:が|は)?)?完了しました[。.]?$|^(?:作業ツリー|worktree)(?:の)?(?:後片付け|クリーンアップ)(?:を)?(?:しました|完了しました)[。.]?$/i.test(
               plain,
             ))
-        )
+        ) {
           return null;
+        }
         const cleaned = line
           .replace(/^\s*#{1,6}\s+/, "")
           .replace(/^\s*[-*]\s+/, "• ")
@@ -47,6 +50,7 @@ function Report({ row, desk }: { row: Row; desk: Desk }) {
             /(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>"']+)|\b[0-9a-f]{40}\b/gi,
             (value, url) => (url ? value : value.slice(0, 12)),
           );
+
         return (
           <p
             key={index}
@@ -66,6 +70,7 @@ function Report({ row, desk }: { row: Row; desk: Desk }) {
       </details>
     </>
   );
+
   return completed ? (
     <section>{content}</section>
   ) : (
@@ -86,6 +91,7 @@ function Report({ row, desk }: { row: Row; desk: Desk }) {
     </details>
   );
 }
+
 export function Detail({ row, desk }: { row: Row; desk: Desk }) {
   const { item, questions, previous, decisions, question, column, status } = row;
   const obs = item.observation,
@@ -96,21 +102,12 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
     (obs?.review?.status === "failed" && obs.review.stage) ||
     obs?.handoff?.reason ||
     obs?.completionReason;
-  const ref = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    el.scrollTop = desk.cache.positions.get(item.key) || 0;
-    return () => {
-      desk.cache.positions.set(item.key, el.scrollTop);
-    };
-  }, [desk.cache, item.key]);
-  useEffect(() => {
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !desk.modal && !e.isComposing) desk.close();
-    };
-    document.addEventListener("keydown", escape);
-    return () => document.removeEventListener("keydown", escape);
-  }, [desk]);
+  const ref = useScrollPosition(desk.cache.positions, item.key);
+
+  useKeyDown(document, (e) => {
+    if (e.key === "Escape" && !desk.modal && !e.isComposing) desk.close();
+  });
+
   return (
     <aside ref={ref} id="detail" aria-label="案件の詳細">
       <div className="tools">
@@ -185,8 +182,10 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
     </aside>
   );
 }
+
 function Filter({ desk }: { desk: Desk }) {
   const groups = [...new Set(desk.state.items.map((i) => i.group))];
+
   return (
     <form
       onSubmit={async (e) => {
@@ -197,8 +196,9 @@ function Filter({ desk }: { desk: Desk }) {
             groups: groups.filter((g) => !data.getAll("group").includes(g)),
             hideDone: data.has("hide"),
           })
-        )
+        ) {
           desk.dialog(null);
+        }
       }}
     >
       <label>
@@ -219,6 +219,7 @@ function Filter({ desk }: { desk: Desk }) {
     </form>
   );
 }
+
 function targets(text: string) {
   try {
     return JSON.parse(text)
@@ -228,6 +229,7 @@ function targets(text: string) {
     return "対象を取得できませんでした";
   }
 }
+
 function Team({ desk }: { desk: Desk }) {
   const items = desk.state.items.filter((i) => !desk.state.excluded.includes(i.group));
   const [keys, set] = useState(() =>
@@ -238,7 +240,7 @@ function Team({ desk }: { desk: Desk }) {
     busy = desk.cache.busy.has(key);
   const submit = async () => {
     const r = await desk.submit(key, "team", { items: keys, body });
-    if (r)
+    if (r) {
       desk.message(
         "相談を保存しました",
         (r.reused ? "同じ相談は保存済みです。対象版は最初に保存した時点のものです。\n" : "") +
@@ -246,6 +248,7 @@ function Team({ desk }: { desk: Desk }) {
           (r.waiting === 1 ? "" : " " + r.id) +
           "」と伝えてください。",
       );
+    }
   };
   const names: Record<string, string> = {
     waiting: "合図待ち",
@@ -253,6 +256,7 @@ function Team({ desk }: { desk: Desk }) {
     read: "既読",
     closed: "確認終了",
   };
+
   return (
     <>
       <p>一緒に確認したい対象を選んでください。</p>
@@ -305,13 +309,13 @@ function Team({ desk }: { desk: Desk }) {
     </>
   );
 }
+
 export function Modal({ desk }: { desk: Desk }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    ref.current?.showModal();
-  }, []);
+  const ref = useModalDialog();
   const m = desk.modal!;
+
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- Escape で閉じられるため、背景クリックだけを追加する。
     <dialog
       id="modal"
       ref={ref}

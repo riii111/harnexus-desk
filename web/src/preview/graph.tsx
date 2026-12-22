@@ -8,11 +8,15 @@ import {
   type NodeProps,
   type Node,
 } from "@xyflow/react";
-import { PrLegend, PrMark } from "./pr-mark";
+
 import { graphPositions } from "../graph-layout";
 import type { Task } from "./data";
+import { PrLegend, PrMark } from "./pr-mark";
+
 import "@xyflow/react/dist/style.css";
+
 type Pr = Node<{ task: Task; open: () => void; active: boolean }, "pr">;
+
 function PrNode({ data: { task: t, open, active } }: NodeProps<Pr>) {
   return (
     <button className={"prnode " + (active ? "active" : "")} data-task-id={t.id} onClick={open}>
@@ -35,7 +39,9 @@ function PrNode({ data: { task: t, open, active } }: NodeProps<Pr>) {
     </button>
   );
 }
+
 const types = { pr: PrNode };
+
 export function Graph({
   items,
   open,
@@ -55,6 +61,7 @@ export function Graph({
   );
   const nodes: Pr[] = items.map((task) => {
     const [x, y] = positions.get(task.id)!;
+
     return {
       id: String(task.id),
       type: "pr",
@@ -66,6 +73,7 @@ export function Graph({
     [t.parent, t.depends].flatMap((id, i) => {
       if (!id || !items.some((item) => item.id === id)) return [];
       const color = i ? "#9974ee" : "#929ab6";
+
       return [
         {
           id: id + "-" + t.id,
@@ -79,6 +87,7 @@ export function Graph({
       ];
     }),
   );
+
   return (
     <div className="map">
       <div className="legend flex items-center gap-5">

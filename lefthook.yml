@@ -1,0 +1,17 @@
+pre-commit:
+  commands:
+    web:
+      root: web/
+      glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,jsonc,css,html,md,yml,yaml}"
+      stage_fixed: true
+      run: |
+        set -e
+        # 部分ステージの差分を元の行に復元できるよう、退避中は検査だけにする。
+        for patch in "$(git rev-parse --git-path info)"/lefthook-unstaged.*patch; do
+          test -s "$patch" || continue
+          node_modules/.bin/oxfmt --check --no-error-on-unmatched-pattern {staged_files}
+          exec npm run lint -- --no-error-on-unmatched-pattern {staged_files}
+        done
+        node_modules/.bin/oxfmt --no-error-on-unmatched-pattern {staged_files}
+        npm run fmt:spacing -- --no-error-on-unmatched-pattern {staged_files}
+        npm run lint -- --no-error-on-unmatched-pattern {staged_files}

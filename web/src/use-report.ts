@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+
 import {
   columns,
   describe,
@@ -8,10 +9,12 @@ import {
   type Choice,
   type Question,
 } from "./report";
+import { useReportPolling } from "./use-external";
 
 type Dialog = { kind: "scope" | "team" } | { kind: "message"; title: string; text: string };
 type Reply = { reused?: boolean; id?: string; waiting?: number };
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+
 async function request<T>(path: string, data?: unknown): Promise<Result<T>> {
   try {
     const response = await fetch(
@@ -25,6 +28,7 @@ async function request<T>(path: string, data?: unknown): Promise<Result<T>> {
           },
     );
     const value = await response.json();
+
     return response.ok
       ? { ok: true, value }
       : { ok: false, error: value.error || "処理できませんでした" };
@@ -67,6 +71,7 @@ export function useReport() {
     cache.applied = seq;
     if (!result.ok) {
       setLoadingError(result.error);
+
       return;
     }
     setLoadingError("");
@@ -78,10 +83,12 @@ export function useReport() {
         request && ["sent", "unread", "read", "closed", "stopped"].includes(request.state);
       const delivered = confirmed || next.team.some((r) => r.id === id);
       if (!delivered && request?.state !== "not_sent") continue;
-      if (delivered && sent.draft && sent.draft === cache.drafts.get(sent.key))
+      if (delivered && sent.draft && sent.draft === cache.drafts.get(sent.key)) {
         cache.drafts.delete(sent.key);
-      if (delivered && sent.choice && sent.choice === cache.choices.get(sent.key))
+      }
+      if (delivered && sent.choice && sent.choice === cache.choices.get(sent.key)) {
         cache.choices.delete(sent.key);
+      }
       if (cache.retries.get(sent.key)?.id === id) cache.retries.delete(sent.key);
       cache.pending.delete(id);
     }
@@ -93,38 +100,44 @@ export function useReport() {
       next.items.some((i) => i.key === key && !next.excluded.includes(i.group)) ? key : null,
     );
   }, [cache]);
-  useEffect(() => {
-    void load();
-    const timer = setInterval(load, 2000);
-    return () => clearInterval(timer);
-  }, [load]);
+
+  useReportPolling(load);
+
   async function post(path: string, input: unknown) {
     fail("");
     const result = await request<Reply>(path, input);
     if (!result.ok) {
       fail(result.error);
+
       return null;
     }
+
     return result.value;
   }
+
   async function change(path: string, input: unknown) {
     const result = await post(path, input);
     if (result) {
       cache.revision++;
       await load();
     }
+
     return result;
   }
+
   function enqueue(key: string, path: string, input: unknown) {
     const task = (cache.saves.get(key) || Promise.resolve()).then(
       async () => !!(await post(path, input)),
     );
     cache.saves.set(key, task);
+
     return task;
   }
+
   function draft(key: string) {
     return cache.drafts.get(key)?.body ?? state.drafts[key]?.body ?? "";
   }
+
   async function flush(key: string) {
     clearTimeout(cache.timers.get(key));
     cache.timers.delete(key);
@@ -149,8 +162,10 @@ export function useReport() {
         : "下書きを保存できませんでした";
       update();
     }
+
     return ok;
   }
+
   function edit(key: string, body: string, confirmWorker = false) {
     const original = cache.drafts.get(key) ?? state.drafts[key];
     const owner = state.items.find((i) => i.key === key)?.observation?.worker?.thread;
@@ -167,15 +182,19 @@ export function useReport() {
     );
     update();
   }
+
   function choice(q: Question) {
     return cache.choices.get(JSON.stringify(identity(q))) || q.draft || {};
   }
+
   function saveChoice(q: Question, value: Choice) {
     const key = JSON.stringify(identity(q));
     cache.choices.set(key, value);
     update();
+
     return enqueue(key, "question-draft", { ...identity(q), draft: value });
   }
+
   async function submit(key: string, path: string, input: object, q?: Question) {
     if (cache.busy.has(key)) return;
     cache.busy.add(key);
@@ -195,6 +214,7 @@ export function useReport() {
         cache.serialized = "";
         cache.revision++;
         await load();
+
         return;
       }
       cache.pending.delete(id);
@@ -203,15 +223,18 @@ export function useReport() {
       if (q) cache.choices.delete(key);
       else cache.drafts.delete(key);
       await load();
+
       return result;
     } finally {
       cache.busy.delete(key);
       update();
     }
   }
+
   function message(title: string, text: string) {
     dialog({ kind: "message", title, text });
   }
+
   async function copy(text: string) {
     if (!text.trim()) return;
     try {
@@ -221,9 +244,11 @@ export function useReport() {
       message("コピー", text);
     }
   }
+
   function open(key: string) {
     if (state.items.some((i) => i.key === key && !state.excluded.includes(i.group))) select(key);
   }
+
   function close() {
     cache.lastOpened = selected;
     select(null);
@@ -233,8 +258,10 @@ export function useReport() {
         ?.focus(),
     );
   }
+
   const items = state.items.map((item) => {
     const row = describe(state, item);
+
     return {
       ...row,
       hasDraft:
@@ -246,15 +273,18 @@ export function useReport() {
   });
   const visible = items.filter((r) => !state.excluded.includes(r.item.group));
   const unread = visible.filter((r) => r.unread);
+
   function nextUnread() {
-    if (unread.length)
+    if (unread.length) {
       open(
         unread[
           (unread.findIndex((r) => r.item.key === (selected ?? cache.lastOpened)) + 1) %
             unread.length
         ].item.key,
       );
+    }
   }
+
   return {
     state,
     items,
@@ -297,4 +327,5 @@ export function useReport() {
     flush,
   };
 }
+
 export type Desk = ReturnType<typeof useReport>;

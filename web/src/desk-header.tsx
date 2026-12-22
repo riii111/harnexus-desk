@@ -1,10 +1,14 @@
-import { useState, type ReactNode } from "react";
 import { Moon, Sun } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
 import { Button } from "./button";
+
 export function useTheme() {
   const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
+
   return { name: dark ? "dark" : "light", toggle: () => setDark((value) => !value) };
 }
+
 export function DeskHeader({
   title,
   icon,

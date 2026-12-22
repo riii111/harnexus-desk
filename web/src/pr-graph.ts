@@ -66,12 +66,14 @@ export function prGraphRelations(entries: PrGraphEntry[]) {
         : [],
     ),
   );
+
   return { byUrl, parents, cyclic, dependencies };
 }
 
 export function prGraphView(entries: PrGraphEntry[], visible: PrGraphEntry[]) {
   const relations = prGraphRelations(entries);
   const shown = new Set(visible.map((entry) => entry.url.toLowerCase()));
+
   return {
     ...relations,
     shown,

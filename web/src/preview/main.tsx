@@ -1,6 +1,3 @@
-import { useEffect, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
-import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Sunrise,
@@ -23,15 +20,22 @@ import {
   ListFilter,
   ArrowUpRight,
 } from "lucide-react";
+import { LayoutGroup, MotionConfig, motion } from "motion/react";
+import { useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+
 import { Button } from "../button";
+import { useKeyDown } from "../use-external";
 import { tasks, columns, respond, type Task } from "./data";
 import { Graph } from "./graph";
 import { PrMark } from "./pr-mark";
+
 import "../style.css";
 
 const colors = ["orange", "blue", "red", "cyan", "green"];
 const tones = ["Insights", "Console", "Dispatch"];
 const elapsed = (t: Task) => t.minutes + "分前";
+
 function Badges({ t }: { t: Task }) {
   const Icon =
     t.status === "判断待ち" || t.status === "保留中"
@@ -44,6 +48,7 @@ function Badges({ t }: { t: Task }) {
             ? LoaderCircle
             : Clock3;
   const workflow = !["操作依頼", "Draft", "マージ済み", "クローズ済み"].includes(t.status);
+
   return (
     <div className="flex flex-wrap gap-1.5">
       {workflow && (
@@ -68,35 +73,38 @@ function Badges({ t }: { t: Task }) {
     </div>
   );
 }
+
 type Draft = { option?: string; other?: string; message?: string };
+
 function Detail({
   t,
   update,
   draft,
   edit,
-  restoreFocus,
+  restoreFocusRef,
 }: {
   t: Task;
   update: (d: Partial<Task>) => void;
   draft: Draft;
   edit: (d: Draft) => void;
-  restoreFocus: React.RefObject<boolean>;
+  restoreFocusRef: React.RefObject<boolean>;
 }) {
   const options =
     t.id === 412
       ? ["収集元を変更する", "main 向けに限定する"]
       : ["一覧に表示する", "詳細だけに表示する"];
   const answer = draft.option === "その他" ? draft.other?.trim() : draft.option;
+
   return (
     <Dialog.Portal>
       <Dialog.Content
         className="sheet"
         aria-describedby={undefined}
         onInteractOutside={() => {
-          restoreFocus.current = false;
+          restoreFocusRef.current = false;
         }}
         onEscapeKeyDown={() => {
-          restoreFocus.current = true;
+          restoreFocusRef.current = true;
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -112,7 +120,7 @@ function Detail({
               variant="ghost"
               aria-label="閉じる"
               onClick={() => {
-                restoreFocus.current = true;
+                restoreFocusRef.current = true;
               }}
             >
               <X />
@@ -203,6 +211,7 @@ function Detail({
     </Dialog.Portal>
   );
 }
+
 function App() {
   const [items, setItems] = useState(tasks);
   const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
@@ -213,32 +222,31 @@ function App() {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [fresh, refresh] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const restoreFocus = useRef(false);
+  const restoreFocusRef = useRef(false);
   const open = (id: number) => {
-    restoreFocus.current = false;
+    restoreFocusRef.current = false;
     select(id);
   };
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (
-        event.key !== "/" ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        target?.isContentEditable ||
-        target?.closest("input, textarea, select, [contenteditable=true]")
-      )
-        return;
-      event.preventDefault();
-      searchRef.current?.focus();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+
+  useKeyDown(window, (event) => {
+    const target = event.target as HTMLElement | null;
+    if (
+      event.key !== "/" ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      target?.isContentEditable ||
+      target?.closest("input, textarea, select, [contenteditable=true]")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    searchRef.current?.focus();
+  });
+
   const visible = items.filter(
     (t) =>
       (!project || t.project === project) &&
@@ -266,6 +274,7 @@ function App() {
       ),
     );
   };
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="app" data-theme={dark ? "dark" : "light"}>
@@ -340,6 +349,7 @@ function App() {
               <div className="board">
                 {columns.map((name, i) => {
                   const group = visible.filter((t) => t.stage === name);
+
                   return (
                     <section key={name} className="lane" aria-labelledby={"lane-" + i}>
                       <h2 id={"lane-" + i}>
@@ -403,7 +413,7 @@ function App() {
           onOpenChange={(value) => {
             if (!value) {
               select(undefined);
-              if (restoreFocus.current) {
+              if (restoreFocusRef.current) {
                 requestAnimationFrame(() =>
                   document
                     .querySelector<HTMLButtonElement>(`[data-task-id="${selected}"]`)
@@ -417,7 +427,7 @@ function App() {
             <Detail
               key={current.id}
               t={current}
-              restoreFocus={restoreFocus}
+              restoreFocusRef={restoreFocusRef}
               draft={drafts[current.id] || {}}
               edit={(change) =>
                 setDrafts((old) => ({ ...old, [current.id]: { ...old[current.id], ...change } }))
@@ -432,4 +442,5 @@ function App() {
     </MotionConfig>
   );
 }
+
 createRoot(document.getElementById("root")!).render(<App />);

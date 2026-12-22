@@ -1,4 +1,5 @@
 export const columns = ["対応待ち", "対応中", "停止", "CI待ち", "完了"] as const;
+
 export type Task = {
   id: number;
   project: string;
@@ -18,6 +19,7 @@ export type Task = {
   acted?: boolean;
   reply?: string;
 };
+
 export const tasks: Task[] = [
   {
     id: 412,
@@ -148,6 +150,7 @@ export const tasks: Task[] = [
     note: "指定されたDraft PRまで完了しました。レビューと必須CIは通過済みです。",
   },
 ];
+
 export function respond(
   task: Task,
   change: Partial<Pick<Task, "acted" | "answer" | "reply">>,
@@ -157,5 +160,6 @@ export function respond(
   if (t.question && !t.answer) return { ...t, status: "判断待ち" };
   if (t.action && !t.acted) return { ...t, status: "操作依頼" };
   if (t.action || t.question) return { ...t, stage: "対応中", status: "担当が再開" };
+
   return t;
 }

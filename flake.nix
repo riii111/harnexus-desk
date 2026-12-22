@@ -23,6 +23,7 @@
               default = pkgs.mkShellNoCC {
                 packages = with pkgs; [
                   git
+                  lefthook
                   python3
                   nodejs_24
                 ];

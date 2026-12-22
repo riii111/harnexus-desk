@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["unicorn", "typescript", "oxc", "import", "react", "jsx-a11y"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "curly": ["error", "multi-line"],
+    "eqeqeq": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-explicit-any": "error",
+    "react/rules-of-hooks": "error",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "desk/spacing": "error",
+    "react/no-deriving-state-in-effects": "error",
+    "react/no-unknown-property": "error",
+    "react/jsx-no-constructed-context-values": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "react",
+            "importNames": ["useEffect", "useLayoutEffect", "useInsertionEffect"],
+            "message": "外部との同期や購読は use-external.ts の専用フックにまとめてください。"
+          }
+        ]
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "property": "useEffect",
+        "message": "外部との同期や購読は use-external.ts の専用フックにまとめてください。"
+      },
+      {
+        "property": "useLayoutEffect",
+        "message": "外部との同期や購読は use-external.ts の専用フックにまとめてください。"
+      },
+      {
+        "property": "useInsertionEffect",
+        "message": "外部との同期や購読は use-external.ts の専用フックにまとめてください。"
+      }
+    ]
+  },
+  "overrides": [
+    { "files": ["src/use-report.ts"], "rules": { "react/refs": "off" } },
+    { "files": ["src/use-external.ts"], "rules": { "no-restricted-imports": "off" } }
+  ],
+  "jsPlugins": ["./scripts/spacing.mjs"]
+}
