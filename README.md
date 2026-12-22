@@ -1,33 +1,24 @@
 # Harnexus Desk
 
-夕方に翌朝の案件を選び、朝はカンバンとPR関係図で進捗を確認します。担当への相談、回答の確認、判断や操作の記録も朝報から行えます。
+Harnexus Desk は複数の AI に任せた仕事をまとめて確認できる画面です。
+担当ごとのチャットを一つずつ開かずに自分の判断が必要な案件を見つけられます。
 
-## 利用方法
+## 夕方に翌朝の仕事を選ぶ
 
-[dotfiles の task-dispatch](https://github.com/riii111/dotfiles/tree/main/dot_codex/skills/task-dispatch) から利用します。Python 3、Git、Harnexus、Harnexus Crew、gh-loupe と GitHub の認証が必要です。画面は 127.0.0.1 で開きます。配布する HTML はビルド済みなので利用時に Node.js は不要です。
+案件ごとにおすすめの理由や前回の進捗を見ながら調査や実装を任せたい Issue を選びます。
+画面を開いたまま元のチャットに「選んだ」と送ると翌朝の予定が決まります。
 
-初回の導入と更新には `~/bin/dotctl sync-agent-tools` を使います。Desk の main を取得し、更新があれば `python3 scripts/install.py` が朝夕の画面と Python をまとめて切り替えます。インストール先は `$XDG_DATA_HOME/harnexus-desk`（既定は `~/.local/share/harnexus-desk`）です。再インストールには `--force` を付けます。開いている朝報は起動時の版を使い続けます。
+## 翌朝は自分の判断が必要な仕事から
 
-手元のチェックアウトを直接使う場合は、task-dispatch が作成した予定の JSON または朝報の JSON を指定します。
+朝報を開いたらまずカンバンの「対応待ち」を見ます。
+カードを開くと担当からの質問に答えたり、その場で追加の相談をしたりできます。
 
-```sh
-python3 app/dispatch-picker.py "$PLAN_JSON"
-python3 app/morning-report.py --report "$REPORT_JSON" start
-```
+どの PR から確認するか迷ったら、関係図で依存関係をたどります。
+図の中で PR を選ぶとそのまま詳細を開けます。
 
-予定画面の URL は1回の取得で失効します。朝報は既定で `~/agent-desk` の台帳を読み、相談履歴や下書きを同じ場所の `runs/morning` に保存します。実案件の朝報を起動すると担当の状態照会や統括役への通知が行われることがあります。架空データで試す場合は [プレビュー](web/README.md) を使ってください。
+## 使い始める
 
-## 開発
+[dotfiles の task-dispatch](https://github.com/riii111/dotfiles/tree/main/dot_codex/skills/task-dispatch) から利用します。
+初回の導入時と更新時に `~/bin/dotctl sync-agent-tools` を実行してください。
 
-Python 3.12 以降、Git と Node.js 24 を使います。朝報を変更したら `web` で `npm run generate:live` を実行し、生成した `app/morning.html` もコミットします。夕方の画面は `app/picker.html` を直接編集します。
-
-```sh
-python3 -m unittest discover -s tests
-cd web
-npm ci --ignore-scripts
-npm run check
-npx --no-install playwright install chromium
-npm test
-```
-
-テストでは一時台帳と模擬の送信先を使います。CI で React をビルドし直し、生成結果と配布用 HTML の一致を確認します。
+[朝報のプレビュー](web/README.md)では架空の案件で担当への相談や回答を試せます。
