@@ -2,8 +2,8 @@
 
 ## 画面の変更
 
-朝報と夕方の予定画面は `web/src` で編集する。
-変更後は `web` で `npm run generate:live` を実行し、生成した `app/morning.html` と `app/picker.html` の変更もコミットする。
+朝報と夕方の予定画面は `frontend/src` で編集する。
+変更後は `frontend` で `npm run generate:live` を実行し、生成した `server/static/morning.html` と `server/static/picker.html` の変更もコミットする。
 CI でビルド結果と配布用 HTML の一致を検査する。
 
 ## 検証
@@ -14,7 +14,7 @@ direnv を使う場合は初回に `direnv allow` を実行する。
 ```sh
 lefthook install
 python3 -m unittest discover -s tests
-cd web
+cd frontend
 npm ci --ignore-scripts
 npm run check
 npx --no-install playwright install chromium

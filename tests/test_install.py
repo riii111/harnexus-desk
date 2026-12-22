@@ -17,7 +17,9 @@ class InstallTest(unittest.TestCase):
             repo = Path(tmp) / "source"
             repo.mkdir()
             shutil.copytree(
-                ROOT / "app", repo / "app", ignore=shutil.ignore_patterns("__pycache__")
+                ROOT / "server",
+                repo / "server",
+                ignore=shutil.ignore_patterns("__pycache__"),
             )
             script = repo / "scripts/install.py"
             script.parent.mkdir()
@@ -32,23 +34,31 @@ class InstallTest(unittest.TestCase):
             git("init", "-b", "main")
             git("config", "user.name", "Example")
             git("config", "user.email", "example@example.test")
-            git("add", "app", "scripts/launcher.py")
+            git("add", "server", "scripts/launcher.py")
             git("commit", "-m", "initial")
-            picker = repo / "app/picker.html"
+            picker = repo / "server/static/picker.html"
             picker.write_text("uncommitted")
             cmd = [sys.executable, str(script)]
             current = Path(tmp) / "data/harnexus-desk/current"
             subprocess.run(cmd, env=env, check=True)
             first = current.resolve(strict=True)
-            for file in (ROOT / "app").iterdir():
+            for file in (ROOT / "server").rglob("*"):
                 if file.suffix in {".py", ".html"}:
                     self.assertEqual(
-                        (first / file.name).read_bytes(), file.read_bytes()
+                        (first / file.relative_to(ROOT / "server")).read_bytes(),
+                        file.read_bytes(),
                     )
+            subprocess.run(
+                [str(Path(tmp) / ".local/bin/harnexus-desk-morning-report"), "--help"],
+                env=env,
+                check=True,
+                capture_output=True,
+            )
             for name, script_name in (
                 ("harnexus-desk-morning-report", "morning-report.py"),
                 ("harnexus-desk-dispatch-picker", "dispatch-picker.py"),
             ):
+                self.assertTrue((first / script_name).is_file())
                 (first / script_name).write_text(
                     "import json, sys\nprint(json.dumps(sys.argv))\nsys.exit(23)\n"
                 )
@@ -69,10 +79,10 @@ class InstallTest(unittest.TestCase):
             subprocess.run(cmd, env=env, check=True)
             second = current.resolve(strict=True)
             self.assertNotEqual(first, second)
-            self.assertEqual((current / "picker.html").read_text(), "updated")
-            self.assertTrue((first / "morning.html").is_file())
+            self.assertEqual((current / "static/picker.html").read_text(), "updated")
+            self.assertTrue((first / "static/morning.html").is_file())
 
-            (repo / "app/morning_store.py").write_text("invalid syntax")
+            (repo / "server/morning/morning_store.py").write_text("invalid syntax")
             git("commit", "-am", "broken")
             failed = subprocess.run(cmd, env=env, capture_output=True)
             self.assertNotEqual(failed.returncode, 0)

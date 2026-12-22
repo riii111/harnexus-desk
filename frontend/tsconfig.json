@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "tests", "scripts/*.unit.ts", "*.ts"]
+  "include": ["src", "tests", "oxlint/*.unit.ts", "*.ts"]
 }

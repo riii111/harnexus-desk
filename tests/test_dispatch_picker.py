@@ -6,7 +6,7 @@ from pathlib import Path
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
-    / "app/dispatch-picker.py"
+    / "server/picker/dispatch-picker.py"
 )
 render = runpy.run_path(str(SCRIPT))["render"]
 

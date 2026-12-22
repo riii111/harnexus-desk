@@ -5,11 +5,11 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "build:live": "tsc --noEmit && vite build --mode live && vite build --mode picker",
-    "generate:live": "npm run build:live && cp dist-live/live.html ../app/morning.html && cp dist-picker/picker.html ../app/picker.html",
+    "generate:live": "npm run build:live && cp dist-live/live.html ../server/static/morning.html && cp dist-picker/picker.html ../server/static/picker.html",
     "lint": "oxlint --deny-warnings --report-unused-disable-directives",
     "fmt": "oxfmt . && npm run fmt:spacing -- .",
     "fmt:spacing": "oxlint -A all -D desk/spacing --fix",
-    "check": "oxfmt --check . && npm run lint && node --test 'src/**/*.unit.ts' 'scripts/*.unit.ts' && npm run build && npm run build:live && cmp dist-live/live.html ../app/morning.html && cmp dist-picker/picker.html ../app/picker.html",
+    "check": "oxfmt --check . && npm run lint && node --test 'src/**/*.unit.ts' 'oxlint/*.unit.ts' && npm run build && npm run build:live && cmp dist-live/live.html ../server/static/morning.html && cmp dist-picker/picker.html ../server/static/picker.html",
     "preview": "node scripts/serve.mjs",
     "test": "playwright test"
   },

@@ -24,4 +24,4 @@ Harnexus Desk は複数の AI に任せた仕事をまとめて確認できる�
 朝報と予定画面の起動コマンドはそれぞれ `harnexus-desk-morning-report` と `harnexus-desk-dispatch-picker` です。
 必要な引数は task-dispatch の手順を参照してください。
 
-[朝報のプレビュー](web/README.md)では架空の案件で担当への相談や回答を試せます。
+[朝報のプレビュー](frontend/README.md)では架空の案件で担当への相談や回答を試せます。

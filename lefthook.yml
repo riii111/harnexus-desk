@@ -1,7 +1,7 @@
 pre-commit:
   commands:
-    web:
-      root: web/
+    frontend:
+      root: frontend/
       glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,jsonc,css,html,md,yml,yaml}"
       stage_fixed: true
       run: |

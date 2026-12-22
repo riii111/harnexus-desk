@@ -8,7 +8,7 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location(
     "morning_store",
     Path(__file__).resolve().parents[1]
-    / "app/morning_store.py",
+    / "server/morning/morning_store.py",
 )
 store = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(store)

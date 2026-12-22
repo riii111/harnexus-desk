@@ -8,7 +8,7 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location(
     "morning_delivery",
     Path(__file__).resolve().parents[1]
-    / "app/morning_delivery.py",
+    / "server/morning/morning_delivery.py",
 )
 delivery = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(delivery)

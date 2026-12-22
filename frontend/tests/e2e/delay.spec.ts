@@ -6,7 +6,7 @@ import { test, expect } from "@playwright/test";
 test.use({ viewport: { width: 1440, height: 900 }, channel: process.env.BROWSER_CHANNEL });
 
 test("shows a delayed response while preserving the focused draft", async ({ page }, testInfo) => {
-  const server = spawn("python3", ["../tests/morning_live_delay_fixture.py"]);
+  const server = spawn("python3", ["../tests/fixtures/morning_live_delay_fixture.py"]);
   try {
     let stderr = "";
     server.stderr.on("data", (chunk) => {

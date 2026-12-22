@@ -1161,7 +1161,7 @@ def handler(app, token):
             if self.path == token:
                 return self.emit(
                     200,
-                    Path(__file__).with_name("morning.html").read_bytes(),
+                    (Path(__file__).resolve().parents[1] / "static/morning.html").read_bytes(),
                     "text/html",
                 )
             if self.path == token + "state":
