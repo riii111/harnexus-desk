@@ -1,15 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 
-import {
-  columns,
-  describe,
-  empty,
-  identity,
-  type Report,
-  type Choice,
-  type Question,
-} from "./report";
-import { useReportPolling } from "./use-external";
+import { identity, type Report, type Choice, type Question } from "../../shared/api/report";
+import { columns, describe, empty } from "./report";
+import { useReportPolling } from "./use-report-polling";
 
 type Dialog = { kind: "scope" | "team" } | { kind: "message"; title: string; text: string };
 type Reply = { reused?: boolean; id?: string; waiting?: number };

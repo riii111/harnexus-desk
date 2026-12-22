@@ -3,14 +3,37 @@ import { useRef, type ReactNode } from "react";
 import {
   displayed,
   identity,
-  shortTime,
+  type Choice,
+  type Report,
   type Item,
   type Option,
   type Question,
   type RequestRow,
-  type Row,
-} from "./report";
-import type { Desk } from "./use-report";
+} from "../../shared/api/report";
+import { shortTime } from "../../shared/lib/short-time";
+
+type ConsultationActions = {
+  state: Pick<Report, "consultations" | "drafts">;
+  cache: {
+    busy: ReadonlySet<string>;
+    drafts: ReadonlyMap<string, { body: string; worker?: string; message: string }>;
+    timers: ReadonlyMap<string, unknown>;
+  };
+  choice(q: Question): Choice;
+  saveChoice(q: Question, choice: Choice): void;
+  submit(
+    key: string,
+    path: string,
+    input: object,
+    q?: Question,
+  ): Promise<{ reused?: boolean } | undefined>;
+  change(path: string, input: unknown): void;
+  draft(key: string): string;
+  edit(key: string, body: string, confirmWorker?: boolean): void;
+  flush(key: string): void;
+  message(title: string, text: string): void;
+  copy(text: string): void;
+};
 
 export function External({ href, children }: { href: string; children: ReactNode }) {
   const u = URL.parse(href);
@@ -49,7 +72,15 @@ export function Text({ text }: { text: string }) {
   );
 }
 
-export function QuestionForm({ q, item, desk }: { q: Question; item: Item; desk: Desk }) {
+export function QuestionForm({
+  q,
+  item,
+  desk,
+}: {
+  q: Question;
+  item: Item;
+  desk: ConsultationActions;
+}) {
   const { data } = q,
     key = JSON.stringify(identity(q)),
     current = item.observation?.worker;
@@ -142,7 +173,7 @@ function Sent({
 }: {
   r: RequestRow;
   item: Item;
-  desk: Desk;
+  desk: ConsultationActions;
   compose: () => void;
 }) {
   const obs = item.observation,
@@ -217,7 +248,13 @@ function Sent({
   );
 }
 
-export function Consultation({ row, desk }: { row: Row; desk: Desk }) {
+export function Consultation({
+  row,
+  desk,
+}: {
+  row: { item: Item; history: RequestRow[] };
+  desk: ConsultationActions;
+}) {
   const { item, history } = row,
     key = item.key,
     worker = item.observation?.worker;

@@ -1,9 +1,17 @@
 import { useState } from "react";
 
-import { Consultation, QuestionForm, External, Text } from "./consultation";
-import { identity, shortTime, type Row } from "./report";
-import { useKeyDown, useScrollPosition, useModalDialog } from "./use-external";
-import type { Desk } from "./use-report";
+import {
+  Consultation,
+  QuestionForm,
+  External,
+  Text,
+} from "../../features/consultation/consultation";
+import type { Row } from "../../features/report/report";
+import type { Desk } from "../../features/report/use-report";
+import { identity } from "../../shared/api/report";
+import { useScrollPosition, useModalDialog } from "../../shared/hooks/use-dom";
+import { useKeyDown } from "../../shared/hooks/use-key-down";
+import { shortTime } from "../../shared/lib/short-time";
 
 function Report({ row, desk }: { row: Row; desk: Desk }) {
   const { item, column } = row,

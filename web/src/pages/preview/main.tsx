@@ -24,13 +24,13 @@ import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { Button } from "../button";
-import { useKeyDown } from "../use-external";
+import { useKeyDown } from "../../shared/hooks/use-key-down";
+import { Button } from "../../shared/ui/button";
 import { tasks, columns, respond, type Task } from "./data";
 import { Graph } from "./graph";
 import { PrMark } from "./pr-mark";
 
-import "../style.css";
+import "../../shared/styles/style.css";
 
 const colors = ["orange", "blue", "red", "cyan", "green"];
 const tones = ["Insights", "Console", "Dispatch"];

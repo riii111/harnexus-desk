@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 
-import { empty, type Report } from "../src/report";
+import { empty } from "../../src/features/report/report";
+import type { Report } from "../../src/shared/api/report";
 
 test.use({ channel: process.env.BROWSER_CHANNEL, viewport: { width: 1440, height: 900 } });
 

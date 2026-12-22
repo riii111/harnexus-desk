@@ -1,29 +1,4 @@
-export type PrGraphEntry = {
-  url: string;
-  title?: string;
-  titleStale?: boolean;
-  error?: string;
-  stale?: boolean;
-  dependsOn?: string[];
-  stage?: { head: string; label: string };
-  branches?: {
-    baseRepository: string;
-    headRepository: string;
-    baseName: string;
-    headName: string;
-    title?: string;
-  };
-  snapshot?: {
-    state?: string;
-    head?: string;
-    base?: string;
-    draft?: boolean;
-    merge?: string;
-    ci?: string;
-    ciStale?: boolean;
-    reviewDecision?: string;
-  };
-};
+import type { PrGraphEntry } from "../../shared/api/report.ts";
 
 export function prGraphRelations(entries: PrGraphEntry[]) {
   const byUrl = new Map(entries.map((entry) => [entry.url.toLowerCase(), entry]));

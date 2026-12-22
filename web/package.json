@@ -9,7 +9,7 @@
     "lint": "oxlint --deny-warnings --report-unused-disable-directives",
     "fmt": "oxfmt . && npm run fmt:spacing -- .",
     "fmt:spacing": "oxlint -A all -D desk/spacing --fix",
-    "check": "oxfmt --check . && npm run lint && node --test 'tests/*.unit.ts' && npm run build && npm run build:live && cmp dist-live/live.html ../app/morning.html && cmp dist-picker/picker.html ../app/picker.html",
+    "check": "oxfmt --check . && npm run lint && node --test 'src/**/*.unit.ts' 'scripts/*.unit.ts' && npm run build && npm run build:live && cmp dist-live/live.html ../app/morning.html && cmp dist-picker/picker.html ../app/picker.html",
     "preview": "node scripts/serve.mjs",
     "test": "playwright test"
   },
