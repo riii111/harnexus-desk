@@ -430,7 +430,7 @@ class MorningReportTest(unittest.TestCase):
             self.assertEqual(
                 run("question-escalate", "scope", json.dumps(proposal))["state"], "open"
             )
-        rows = self.app.state()["questions"]
+            rows = self.app.state()["questions"]
         self.assertEqual(rows[0]["state"], "completed")
         self.assertEqual(rows[1]["data"]["recipient"], "person")
         self.assertEqual(rows[1]["data"]["text"], "収集範囲を広げる？")

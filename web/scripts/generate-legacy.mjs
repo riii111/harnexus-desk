@@ -1,10 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 
-const template = await readFile(new URL("./legacy/template.html", import.meta.url), "utf8");
-const controller = await readFile(new URL("./legacy/controller.js", import.meta.url), "utf8");
-const bridge = await readFile(new URL("./legacy/live-bridge.js", import.meta.url), "utf8");
-const legacyCss = await readFile(new URL("./legacy/live.css", import.meta.url), "utf8");
-const built = await readFile(new URL("./dist-live/live.html", import.meta.url), "utf8");
+const template = await readFile(new URL("../legacy/template.html", import.meta.url), "utf8");
+const controller = await readFile(new URL("../legacy/controller.js", import.meta.url), "utf8");
+const bridge = await readFile(new URL("../legacy/live-bridge.js", import.meta.url), "utf8");
+const legacyCss = await readFile(new URL("../legacy/live.css", import.meta.url), "utf8");
+const built = await readFile(new URL("../dist-live/live.html", import.meta.url), "utf8");
 const script = built.match(/<script type="module"[^>]*>([\s\S]*?)<\/script>/)?.[1];
 const css = built.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1];
 if (!script || !css) throw new Error("Live build is missing its inline script or style");
@@ -21,7 +21,7 @@ const output = template
     () =>
       `<style>${legacyCss}</style><div id="live-root"></div><template id="live-css"><style>${shadowCss}</style></template><script>${bridge}</script><script type="module">${script}</script></html>`,
   );
-const destination = new URL("../app/morning.html", import.meta.url);
+const destination = new URL("../../app/morning.html", import.meta.url);
 if (process.argv.includes("--check")) {
   if ((await readFile(destination, "utf8")) !== output) {
     throw new Error("morning.html is out of date");

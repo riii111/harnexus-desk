@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@source "./*.tsx";
+@source "./**/*.tsx";
 :root {
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
   --panel: #fff;

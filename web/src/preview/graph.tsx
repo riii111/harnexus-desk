@@ -9,7 +9,7 @@ import {
   type Node,
 } from "@xyflow/react";
 import { PrLegend, PrMark } from "./pr-mark";
-import { graphPositions } from "./graph-layout";
+import { graphPositions } from "../graph-layout";
 import type { Task } from "./data";
 import "@xyflow/react/dist/style.css";
 type Pr = Node<{ task: Task; open: () => void; active: boolean }, "pr">;

@@ -23,11 +23,11 @@ import {
   ListFilter,
   ArrowUpRight,
 } from "lucide-react";
-import { Button } from "./button";
+import { Button } from "../button";
 import { tasks, columns, respond, type Task } from "./data";
 import { Graph } from "./graph";
 import { PrMark } from "./pr-mark";
-import "./style.css";
+import "../style.css";
 
 const colors = ["orange", "blue", "red", "cyan", "green"];
 const tones = ["Insights", "Console", "Dispatch"];
