@@ -76,9 +76,11 @@ export function useReport() {
       const request = next.consultations.find((r) => r.id === id);
       const confirmed =
         request && ["sent", "unread", "read", "closed", "stopped"].includes(request.state);
-      if (!confirmed && !next.team.some((r) => r.id === id)) continue;
-      if (sent.draft && sent.draft === cache.drafts.get(sent.key)) cache.drafts.delete(sent.key);
-      if (sent.choice && sent.choice === cache.choices.get(sent.key))
+      const delivered = confirmed || next.team.some((r) => r.id === id);
+      if (!delivered && request?.state !== "not_sent") continue;
+      if (delivered && sent.draft && sent.draft === cache.drafts.get(sent.key))
+        cache.drafts.delete(sent.key);
+      if (delivered && sent.choice && sent.choice === cache.choices.get(sent.key))
         cache.choices.delete(sent.key);
       if (cache.retries.get(sent.key)?.id === id) cache.retries.delete(sent.key);
       cache.pending.delete(id);

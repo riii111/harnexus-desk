@@ -224,3 +224,50 @@ test("lost response reconciles only the exact submitted edit", async ({ page }) 
   current = { ...current, consultations: [{ ...current.consultations[0], state: "sent" }] };
   await expect(radio).not.toBeChecked();
 });
+
+test("only confirmed non-delivery releases the request id for an explicit retry", async ({
+  page,
+}) => {
+  let current = state;
+  const ids: string[] = [];
+  await page.route("**/*", (r) => {
+    const path = r.request().url();
+    if (path === url) return r.fulfill({ path: "../app/morning.html", contentType: "text/html" });
+    if (path === url + "state") return r.fulfill({ json: current });
+    if (path === url + "send") {
+      const { id, body } = r.request().postDataJSON();
+      ids.push(id);
+      if (ids.length > 1)
+        current = {
+          ...state,
+          consultations: [
+            {
+              ...state.consultations[0],
+              id,
+              body,
+              state: ids.length === 2 ? "not_sent" : "unknown",
+            },
+          ],
+        };
+      return r.abort();
+    }
+    return r.fulfill({ json: {} });
+  });
+  await page.goto(url);
+  await page.locator(".card").click();
+  const detail = page.locator("#detail"),
+    input = detail.getByPlaceholder("相談内容を書く");
+  await input.fill("再試行");
+  const send = detail.getByRole("button", { name: "送る" });
+  await send.click();
+  await expect.poll(() => ids.length).toBe(1);
+  await send.click();
+  await expect(detail).toContainText("送信できませんでした");
+  await expect(input).toHaveValue("再試行");
+  await send.click();
+  await expect(detail).toContainText("送信状況を確認中");
+  await expect(send).toBeDisabled();
+  expect(ids).toHaveLength(3);
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[1]);
+});

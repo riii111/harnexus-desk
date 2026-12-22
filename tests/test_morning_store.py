@@ -53,6 +53,31 @@ class MorningStoreTest(unittest.TestCase):
             self.assertEqual(tuple(row), ("unknown", "turn", "legacy"))
             db.close()
 
+    def test_delivery_clears_only_matching_draft_recipients(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db = store.connect(Path(directory) / "state.sqlite")
+            self.addCleanup(db.close)
+            for route in ("sent", "reconciled", "answer"):
+                for recipient in (None, "first", "second"):
+                    with self.subTest(route=route, recipient=recipient):
+                        key = f"{route}-{recipient}"
+                        store.reserve(db, key, key, "first", None, "same")
+                        store.save_draft(db, key, "same", worker=recipient)
+                        if route == "sent":
+                            store.delivery(db, key, "sent", "turn")
+                        else:
+                            store.delivery(db, key, "unknown")
+                            if route == "reconciled":
+                                store.reconciled(db, key, "turn")
+                            else:
+                                store.answer_uncertain_turn(db, key, "turn", "reply")
+                        if route != "answer":
+                            store.answer(db, key, "turn", "reply")
+                        remaining = db.execute(
+                            "SELECT body FROM drafts WHERE item=?", (key,)
+                        ).fetchone()
+                        self.assertEqual(bool(remaining), recipient == "second")
+
     def test_restart_and_unrelated_answers(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "state.sqlite"

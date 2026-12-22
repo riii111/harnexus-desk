@@ -171,11 +171,7 @@ def delivery(db, request_id, state, turn=None):
             (state, turn, request_id),
         ).rowcount
         if count and state == "sent":
-            finish_question(db, request_id)
-            db.execute(
-                "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
-                (request_id, request_id, request_id),
-            )
+            finish_delivery(db, request_id)
         if count and state == "not_sent":
             db.execute(
                 "UPDATE questions SET pending=NULL WHERE pending=?", (request_id,)
@@ -183,7 +179,17 @@ def delivery(db, request_id, state, turn=None):
         return bool(count)
 
 
-def finish_question(db, request_id):
+def finish_delivery(db, request_id):
+    db.execute(
+        """DELETE FROM drafts WHERE EXISTS (
+            SELECT 1 FROM consultations AS c
+            LEFT JOIN draft_workers AS w ON w.item = c.item
+            WHERE c.id = ? AND c.item = drafts.item
+              AND c.body = drafts.body AND c.mode = drafts.mode
+              AND (w.worker IS NULL OR w.worker = c.worker)
+        )""",
+        (request_id,),
+    )
     row = db.execute(
         "SELECT answer FROM questions WHERE pending=?", (request_id,)
     ).fetchone()
@@ -224,11 +230,7 @@ def reconciled(db, request_id, turn):
             (turn, request_id),
         ).rowcount
         if changed:
-            finish_question(db, request_id)
-            db.execute(
-                "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
-                (request_id, request_id, request_id),
-            )
+            finish_delivery(db, request_id)
         return bool(changed)
 
 
@@ -241,11 +243,7 @@ def answer_uncertain_turn(db, request_id, turn, text, decision=None):
             (text, decision, turn, request_id, turn),
         ).rowcount
         if changed:
-            finish_question(db, request_id)
-            db.execute(
-                "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
-                (request_id, request_id, request_id),
-            )
+            finish_delivery(db, request_id)
         return bool(changed)
 
 
