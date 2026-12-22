@@ -1,0 +1,207 @@
+.planner {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow-wrap: anywhere;
+  accent-color: var(--accent);
+  & main {
+    display: block;
+    overflow: auto;
+    padding: 0 4vw;
+  }
+  & .plan-list,
+  & .plan-bottom {
+    max-width: 820px;
+    margin: auto;
+  }
+  & .plan-list {
+    padding: 24px 0;
+  }
+  & .plan-bottom,
+  & .guide {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  & .guide {
+    justify-content: flex-start;
+    margin-bottom: 20px;
+  }
+  & .guide .bulk {
+    padding: 0 16px 0 0;
+    border-right: 1px solid var(--line);
+  }
+  & details,
+  & aside {
+    background: var(--panel);
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    margin: 12px 0;
+    overflow: hidden;
+  }
+  & summary,
+  & h2 {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 16px 20px;
+    font-size: 16px;
+    font-weight: 650;
+  }
+  & summary {
+    cursor: pointer;
+    list-style: none;
+  }
+  & summary::-webkit-details-marker {
+    display: none;
+  }
+  & summary:hover {
+    background: var(--soft);
+  }
+  & summary svg {
+    color: var(--accent);
+    flex: none;
+    transform: rotate(-90deg);
+  }
+  & details[open] summary svg {
+    transform: none;
+  }
+  & output {
+    margin-left: auto;
+    white-space: nowrap;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+    border-radius: 8px;
+    background: var(--soft);
+    padding: 3px 10px;
+  }
+  & label {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    cursor: pointer;
+  }
+  & .bulk {
+    padding: 0 20px 14px;
+    font-size: 14px;
+    color: var(--ink);
+    align-items: center;
+  }
+  & input {
+    height: 17px;
+    width: 17px;
+    flex: none;
+    cursor: pointer;
+    align-self: flex-start;
+    margin-top: 4px;
+  }
+  & article {
+    border-top: 1px solid var(--line);
+    padding: 16px 20px;
+  }
+  & article.chosen {
+    background: color-mix(in srgb, var(--soft) 48%, var(--panel));
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  & strong {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  & .chosen strong {
+    color: var(--accent);
+  }
+  & article p {
+    margin: 5px 0 0;
+    line-height: 1.6;
+  }
+  & article small {
+    font-size: 13px;
+  }
+  & .plan-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 13px;
+    margin-bottom: 9px;
+    font-weight: 550;
+  }
+  & .plan-meta small {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  & .kind,
+  & .status {
+    border-radius: 6px;
+    font-size: 12px;
+    padding: 2px 7px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  & .implementation {
+    color: var(--blue);
+  }
+  & .research {
+    color: var(--green);
+  }
+  & .status {
+    color: var(--muted);
+  }
+  & .star,
+  & a {
+    color: var(--accent);
+  }
+  & a {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  & a:hover {
+    text-decoration: underline;
+  }
+  & footer {
+    padding: 12px 4vw;
+  }
+  & .plan-bottom > div {
+    flex: 1;
+    min-width: 0;
+  }
+  & #picked {
+    max-height: 10vh;
+    overflow: auto;
+    font-size: 12px;
+    margin: 3px 0;
+  }
+  & button:disabled {
+    opacity: 0.6;
+  }
+}
+@media (max-width: 640px) {
+  .planner .guide .bulk {
+    border: 0;
+  }
+  .planner .guide {
+    gap: 8px;
+  }
+  .planner .plan-bottom > div {
+    flex-basis: 100%;
+  }
+  .planner .plan-bottom {
+    gap: 8px;
+  }
+  .planner .plan-bottom button {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .planner summary svg {
+    transition: transform 0.15s;
+  }
+}

@@ -2,10 +2,9 @@
 
 ## 画面の変更
 
-- 朝報は `web` で編集する。
-  変更後は同じディレクトリで `npm run generate:live` を実行し、生成した `app/morning.html` もコミットする。
-  CI でビルド結果と配布用 HTML の一致を検査する。
-- 夕方の予定画面は `app/picker.html` を直接編集する。
+朝報と夕方の予定画面は `web/src` で編集する。
+変更後は `web` で `npm run generate:live` を実行し、生成した `app/morning.html` と `app/picker.html` の変更もコミットする。
+CI でビルド結果と配布用 HTML の一致を検査する。
 
 ## 検証
 
@@ -27,6 +26,6 @@ npm test
 ## 依存関係の更新
 
 - npm と GitHub Actions は Dependabot の更新 PR を確認する。
-  依存関係の更新で朝報のビルド結果が変わった場合も配布用 HTML を再生成して検証する。
+  依存関係の更新で画面のビルド結果が変わった場合も配布用 HTML を再生成して検証する。
 - 開発ツールは `nix flake update nixpkgs` で更新する。
   `nix develop` で検証してから `flake.lock` をコミットする。

@@ -1,5 +1,6 @@
 import json
 import runpy
+import re
 import unittest
 from pathlib import Path
 
@@ -26,7 +27,9 @@ class DispatchPickerTest(unittest.TestCase):
         first = dict(self.item, key="gh:c/d#1", rank=1)
         page = render([self.item, first]).decode()
         self.assertNotIn(self.item["task"], page)
-        rows, _ = json.JSONDecoder().raw_decode(page.split("const items = ")[1])
+        plans = re.findall(r'<script [^>]*id="plan"[^>]*>(.*?)</script>', page, re.S)
+        self.assertEqual(len(plans), 1)
+        rows = json.loads(plans[0])
         self.assertEqual(rows, [first, self.item])
 
     def test_reject_ambiguous_or_unknown_rows(self):
