@@ -1,4 +1,5 @@
 import { useRef, type ReactNode } from "react";
+
 import {
   displayed,
   identity,
@@ -229,11 +230,12 @@ export function Consultation({ row, desk }: { row: Row; desk: Desk }) {
       mode: "相談",
       displayed: displayed(item),
     });
-    if (result?.reused)
+    if (result?.reused) {
       desk.message(
         "相談は保存済み",
         "同じ対象版・内容の相談が既にあります。回答や送達状況を確認してください。",
       );
+    }
   };
   const open = () => {
     const text = "担当を開いて " + key;

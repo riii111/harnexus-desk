@@ -1,6 +1,7 @@
-import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+
+import { test, expect } from "@playwright/test";
 
 test.use({ viewport: { width: 1440, height: 900 }, channel: process.env.BROWSER_CHANNEL });
 
@@ -127,8 +128,9 @@ test("live page uses isolated server data and preserves drafts", async ({ page }
               point.x < rect!.x + rect!.width - 2 &&
               point.y > rect!.y + 2 &&
               point.y < rect!.y + rect!.height - 2
-            )
+            ) {
               return true;
+            }
           }
           return false;
         }),

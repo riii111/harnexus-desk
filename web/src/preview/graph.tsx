@@ -8,9 +8,11 @@ import {
   type NodeProps,
   type Node,
 } from "@xyflow/react";
-import { PrLegend, PrMark } from "./pr-mark";
+
 import { graphPositions } from "../graph-layout";
 import type { Task } from "./data";
+import { PrLegend, PrMark } from "./pr-mark";
+
 import "@xyflow/react/dist/style.css";
 type Pr = Node<{ task: Task; open: () => void; active: boolean }, "pr">;
 function PrNode({ data: { task: t, open, active } }: NodeProps<Pr>) {

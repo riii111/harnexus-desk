@@ -6,7 +6,7 @@
     "build": "tsc --noEmit && vite build",
     "build:live": "tsc --noEmit && vite build --config vite.live.config.ts && vite build --config vite.live.config.ts --mode picker",
     "generate:live": "npm run build:live && cp dist-live/live.html ../app/morning.html && cp dist-picker/picker.html ../app/picker.html",
-    "lint": "oxlint .",
+    "lint": "oxlint --deny-warnings --report-unused-disable-directives .",
     "fmt": "oxfmt .",
     "check": "oxfmt --check . && npm run lint && node --test 'tests/*.unit.ts' && npm run build && npm run build:live && cmp dist-live/live.html ../app/morning.html && cmp dist-picker/picker.html ../app/picker.html",
     "preview": "node scripts/serve.mjs",

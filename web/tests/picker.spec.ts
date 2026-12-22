@@ -1,7 +1,8 @@
-import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
+
+import { test, expect } from "@playwright/test";
 
 test.use({ channel: process.env.BROWSER_CHANNEL, viewport: { width: 1280, height: 860 } });
 const base = {

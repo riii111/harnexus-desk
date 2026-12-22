@@ -1,6 +1,7 @@
-import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+
+import { test, expect } from "@playwright/test";
 
 test.use({ viewport: { width: 1440, height: 900 }, channel: process.env.BROWSER_CHANNEL });
 
@@ -34,10 +35,11 @@ test("shows a delayed response while preserving the focused draft", async ({ pag
       input = detail.getByLabel("遅延回答の案件への相談");
     await input.fill("相談テスト");
     await input.evaluate((element) => {
-      for (let i = 0; i < 2; i++)
+      for (let i = 0; i < 2; i++) {
         element.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }),
         );
+      }
     });
     await expect(detail).toContainText("回答待ち");
     await input.fill("下書きの続き");

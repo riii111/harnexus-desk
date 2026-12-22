@@ -1,6 +1,6 @@
-import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 const html = readFileSync(new URL("../dist/index.html", import.meta.url));
 const path = "/" + randomBytes(24).toString("hex") + "/";
 const server = createServer((req, res) => {

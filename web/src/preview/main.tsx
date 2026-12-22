@@ -1,6 +1,3 @@
-import { useEffect, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
-import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Sunrise,
@@ -23,10 +20,15 @@ import {
   ListFilter,
   ArrowUpRight,
 } from "lucide-react";
+import { LayoutGroup, MotionConfig, motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+
 import { Button } from "../button";
 import { tasks, columns, respond, type Task } from "./data";
 import { Graph } from "./graph";
 import { PrMark } from "./pr-mark";
+
 import "../style.css";
 
 const colors = ["orange", "blue", "red", "cyan", "green"];
@@ -74,13 +76,13 @@ function Detail({
   update,
   draft,
   edit,
-  restoreFocus,
+  restoreFocusRef,
 }: {
   t: Task;
   update: (d: Partial<Task>) => void;
   draft: Draft;
   edit: (d: Draft) => void;
-  restoreFocus: React.RefObject<boolean>;
+  restoreFocusRef: React.RefObject<boolean>;
 }) {
   const options =
     t.id === 412
@@ -93,10 +95,10 @@ function Detail({
         className="sheet"
         aria-describedby={undefined}
         onInteractOutside={() => {
-          restoreFocus.current = false;
+          restoreFocusRef.current = false;
         }}
         onEscapeKeyDown={() => {
-          restoreFocus.current = true;
+          restoreFocusRef.current = true;
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -112,7 +114,7 @@ function Detail({
               variant="ghost"
               aria-label="閉じる"
               onClick={() => {
-                restoreFocus.current = true;
+                restoreFocusRef.current = true;
               }}
             >
               <X />
@@ -213,9 +215,9 @@ function App() {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [fresh, refresh] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const restoreFocus = useRef(false);
+  const restoreFocusRef = useRef(false);
   const open = (id: number) => {
-    restoreFocus.current = false;
+    restoreFocusRef.current = false;
     select(id);
   };
   useEffect(() => {
@@ -231,8 +233,9 @@ function App() {
         event.shiftKey ||
         target?.isContentEditable ||
         target?.closest("input, textarea, select, [contenteditable=true]")
-      )
+      ) {
         return;
+      }
       event.preventDefault();
       searchRef.current?.focus();
     };
@@ -403,7 +406,7 @@ function App() {
           onOpenChange={(value) => {
             if (!value) {
               select(undefined);
-              if (restoreFocus.current) {
+              if (restoreFocusRef.current) {
                 requestAnimationFrame(() =>
                   document
                     .querySelector<HTMLButtonElement>(`[data-task-id="${selected}"]`)
@@ -417,7 +420,7 @@ function App() {
             <Detail
               key={current.id}
               t={current}
-              restoreFocus={restoreFocus}
+              restoreFocusRef={restoreFocusRef}
               draft={drafts[current.id] || {}}
               edit={(change) =>
                 setDrafts((old) => ({ ...old, [current.id]: { ...old[current.id], ...change } }))

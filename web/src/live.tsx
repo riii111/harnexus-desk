@@ -1,6 +1,3 @@
-import { useEffect, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
-import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import {
   ReactFlow,
   Background,
@@ -26,16 +23,21 @@ import {
   GitMerge,
   CircleHelp,
 } from "lucide-react";
-import { DeskHeader, useTheme } from "./desk-header";
+import { LayoutGroup, MotionConfig, motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+
 import { Button } from "./button";
+import { DeskHeader, useTheme } from "./desk-header";
+import { Detail, Modal } from "./detail";
 import { graphPositions } from "./graph-layout";
 import { prGraphView, type PrGraphEntry } from "./pr-graph";
+import type { Row } from "./report";
+import { useReport } from "./use-report";
+
 import "@xyflow/react/dist/style.css";
 import "./style.css";
 
-import { useReport } from "./use-report";
-import { Detail, Modal } from "./detail";
-import type { Row } from "./report";
 type GraphNode = Node<{ entry: PrGraphEntry; onSelect: () => void; cyclic: boolean }, "live">;
 function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
   const status =
@@ -204,20 +206,23 @@ function PrGraph({
     const p = chosen.snapshot || {};
     if (cyclic.has(chosen.url.toLowerCase())) blockers.push("ブランチ関係が循環しています");
     if (chosen.error) blockers.push(chosen.error);
-    if (p.state === "OPEN" && parent)
+    if (p.state === "OPEN" && parent) {
       blockers.push(
         parent.snapshot?.state === "MERGED"
           ? "マージ後の取り込み先を確認"
           : `PR #${parent.url.split("/").pop()}待ち`,
       );
+    }
     if (p.state === "OPEN" && p.merge === "DIRTY") blockers.push("競合の解消待ち");
-    if (p.state === "OPEN" && p.ci?.includes("失敗"))
+    if (p.state === "OPEN" && p.ci?.includes("失敗")) {
       blockers.push(p.ciStale ? "CIの再確認待ち" : "CIの修正待ち");
+    }
     if (p.state === "OPEN" && p.reviewDecision === "REVIEW_REQUIRED") blockers.push("レビュー待ち");
     if (p.state === "OPEN" && p.merge === "BLOCKED") blockers.push("GitHubのマージ条件を確認");
     if (p.state === "OPEN" && p.merge === "BEHIND") blockers.push("取り込み先の更新待ち");
-    if (p.state === "OPEN" && !["CLEAN", "DIRTY", "BLOCKED", "BEHIND"].includes(p.merge || ""))
+    if (p.state === "OPEN" && !["CLEAN", "DIRTY", "BLOCKED", "BEHIND"].includes(p.merge || "")) {
       blockers.push("マージ可否を確認");
+    }
   }
   return (
     <div className="map">
@@ -336,8 +341,9 @@ function App() {
         event.shiftKey ||
         target?.isContentEditable ||
         target?.closest("input, textarea, select, [contenteditable=true]")
-      )
+      ) {
         return;
+      }
       event.preventDefault();
       searchRef.current?.focus();
     };
@@ -396,6 +402,7 @@ function App() {
   const colors = ["orange", "blue", "red", "cyan", "green"];
   return (
     <MotionConfig reducedMotion="user">
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- 詳細側で Escape を処理するため、背景ではクリックだけを扱う。 */}
       <div
         className="app"
         data-theme={theme.name}
@@ -403,8 +410,9 @@ function App() {
           if (
             snapshot.showingDetail &&
             !(event.target as HTMLElement).closest("button, a, article")
-          )
+          ) {
             snapshot.close();
+          }
         }}
       >
         <DeskHeader title="朝のレポート" icon={<Sunrise />} theme={theme}>

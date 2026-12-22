@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["unicorn", "typescript", "oxc", "import", "react", "jsx-a11y"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "curly": ["error", "multi-line"],
+    "eqeqeq": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-explicit-any": "error",
+    "react/rules-of-hooks": "error",
+    "jsx-a11y/prefer-tag-over-role": "off"
+  },
+  "overrides": [{ "files": ["src/use-report.ts"], "rules": { "react/refs": "off" } }]
+}

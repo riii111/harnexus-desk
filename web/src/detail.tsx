@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
 import { Consultation, QuestionForm, External, Text } from "./consultation";
 import { identity, shortTime, type Row } from "./report";
 import type { Desk } from "./use-report";
+
 import "./detail.css";
 
 function Report({ row, desk }: { row: Row; desk: Desk }) {
   const { item, column } = row,
     obs = item.observation,
     raw = obs?.worker?.report;
-  if (!raw)
+  if (!raw) {
     return (
       item.summary && (
         <section className="thread">
@@ -23,6 +25,7 @@ function Report({ row, desk }: { row: Row; desk: Desk }) {
         </section>
       )
     );
+  }
   const completed = column === "done",
     original = raw.replace(/^朝報結果: [^\r\n]*\r?\n?/gm, "").trim();
   const content = (
@@ -36,8 +39,9 @@ function Report({ row, desk }: { row: Row; desk: Desk }) {
             /^(?:(?:作業|実装|対応)(?:が|は)?)?完了しました[。.]?$|^(?:作業ツリー|worktree)(?:の)?(?:後片付け|クリーンアップ)(?:を)?(?:しました|完了しました)[。.]?$/i.test(
               plain,
             ))
-        )
+        ) {
           return null;
+        }
         const cleaned = line
           .replace(/^\s*#{1,6}\s+/, "")
           .replace(/^\s*[-*]\s+/, "• ")
@@ -197,8 +201,9 @@ function Filter({ desk }: { desk: Desk }) {
             groups: groups.filter((g) => !data.getAll("group").includes(g)),
             hideDone: data.has("hide"),
           })
-        )
+        ) {
           desk.dialog(null);
+        }
       }}
     >
       <label>
@@ -238,7 +243,7 @@ function Team({ desk }: { desk: Desk }) {
     busy = desk.cache.busy.has(key);
   const submit = async () => {
     const r = await desk.submit(key, "team", { items: keys, body });
-    if (r)
+    if (r) {
       desk.message(
         "相談を保存しました",
         (r.reused ? "同じ相談は保存済みです。対象版は最初に保存した時点のものです。\n" : "") +
@@ -246,6 +251,7 @@ function Team({ desk }: { desk: Desk }) {
           (r.waiting === 1 ? "" : " " + r.id) +
           "」と伝えてください。",
       );
+    }
   };
   const names: Record<string, string> = {
     waiting: "合図待ち",
@@ -312,6 +318,7 @@ export function Modal({ desk }: { desk: Desk }) {
   }, []);
   const m = desk.modal!;
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- Escape で閉じられるため、背景クリックだけを追加する。
     <dialog
       id="modal"
       ref={ref}

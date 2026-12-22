@@ -1,8 +1,10 @@
+import { ArrowUpRight, ChevronDown, Sunset, Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowUpRight, ChevronDown, Sunset, Check, Copy } from "lucide-react";
+
 import { Button } from "./button";
 import { DeskHeader, useTheme } from "./desk-header";
+
 import "./style.css";
 import "./picker.css";
 

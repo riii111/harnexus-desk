@@ -166,8 +166,9 @@ export function describe(state: Report, item: Item) {
       requests.some(
         (r) => r.worker === worker.thread && r.turn === worker.turnId && r.decision === q,
       )
-    )
+    ) {
       return null;
+    }
     return q;
   })();
   const allQuestionRows = (state.questions || []).filter((q) => q.item === item.key);
@@ -192,13 +193,14 @@ export function describe(state: Report, item: Item) {
       dismissed = state.dismissedQuestions?.[item.key],
       worker = item.observation?.worker || {};
     if (!q) return false;
-    if (typeof dismissed === "string")
+    if (typeof dismissed === "string") {
       return !(
         item.workerThread === worker.thread &&
         item.workerTurn &&
         item.workerTurn === worker.turnId &&
         dismissed === q
       );
+    }
     return !(
       dismissed?.question === q &&
       dismissed?.worker === (worker.thread || null) &&
@@ -239,22 +241,26 @@ export function describe(state: Report, item: Item) {
       else if (p.state === "CLOSED") prParts.push("クローズ");
       else if (p.draft) prParts.push("Draft PR");
       if (p.merge === "DIRTY") prParts.push("競合");
-      if (prParts.length)
+      if (prParts.length) {
         parts.push((obs.prError ? staleLabel("PRの状態", p.checked) : "") + prParts.join(" · "));
-      if (p.ci)
+      }
+      if (p.ci) {
         parts.push((p.ciStale || obs.prError ? staleLabel("CI結果", p.ciChecked) : "") + p.ci);
+      }
     } else if (obs.prRequired && !obs.prUrl) parts.push("PR未作成");
-    if (w.status === "active" || w.status === "inProgress")
+    if (w.status === "active" || w.status === "inProgress") {
       parts.push(
         (obs.workerError ? staleLabel("担当の状態", obs.workerChecked) : "") + "担当が対応中",
       );
-    if (requests.some((r) => ["reserved", "unknown"].includes(r.state)))
+    }
+    if (requests.some((r) => ["reserved", "unknown"].includes(r.state))) {
       parts.push("相談の送達を確認中");
-    else if (requests.some((r) => r.state === "sent")) parts.push("相談の回答待ち");
-    if (obs.review?.stage)
+    } else if (requests.some((r) => r.state === "sent")) parts.push("相談の回答待ち");
+    if (obs.review?.stage) {
       parts.push(
         (obs.reviewError ? staleLabel("レビュー", obs.reviewChecked) : "") + obs.review.stage,
       );
+    }
     return parts.join(" · ");
   }
   function staleLabel(name: string, checked?: string) {
@@ -285,8 +291,9 @@ export function describe(state: Report, item: Item) {
       !["self", "stopped"].includes(column) &&
       pull?.ci?.includes("CI失敗") &&
       pull?.ciState !== "success"
-    )
+    ) {
       return [(pull.ciStale ? "前回確認: " : "") + "CI失敗", true];
+    }
     const labels = {
       self: selfLabel,
       work: "対応中",
@@ -294,8 +301,9 @@ export function describe(state: Report, item: Item) {
       ci: "CI・マージ待ち",
       done: "完了",
     };
-    if (column === "work" && item.observation?.review?.status === "waiting")
+    if (column === "work" && item.observation?.review?.status === "waiting") {
       return ["レビュー待ち", false];
+    }
     if (column === "ci" && item.observation?.draftPhase === "ci_pending") return ["CI待ち", false];
     return [labels[column], column === "stopped"];
   }
@@ -319,8 +327,9 @@ export function describe(state: Report, item: Item) {
       !p.ciStale &&
       !/未取得|未確認|未完了|キャンセル|失敗/.test(p.ci) &&
       p.merge !== "DIRTY"
-    )
+    ) {
       return "ci";
+    }
     return "stopped";
   }
   const column = classify();

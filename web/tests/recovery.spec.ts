@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+
 import { empty, type Report } from "../src/report";
 
 test.use({ channel: process.env.BROWSER_CHANNEL, viewport: { width: 1440, height: 900 } });
@@ -42,8 +43,9 @@ test("report evidence, safe links, failed drafts and worker changes", async ({ p
     sends = 0;
   await page.route("**/*", (route) => {
     const path = route.request().url();
-    if (path === url)
+    if (path === url) {
       return route.fulfill({ path: "../app/morning.html", contentType: "text/html" });
+    }
     if (path === url + "state") return route.fulfill({ json: current });
     if (path === url + "send") sends++;
     return route.fulfill({ status: 503, json: { error: "保存エラー" } });
@@ -116,8 +118,9 @@ test("team retry preserves the id until the target or text changes", async ({ pa
   const ids: string[] = [];
   await page.route("**/*", (route) => {
     const path = route.request().url();
-    if (path === url)
+    if (path === url) {
       return route.fulfill({ path: "../app/morning.html", contentType: "text/html" });
+    }
     if (path === url + "state") return route.fulfill({ json: state });
     if (path === url + "team") {
       ids.push(route.request().postDataJSON().id);
@@ -237,7 +240,7 @@ test("only confirmed non-delivery releases the request id for an explicit retry"
     if (path === url + "send") {
       const { id, body } = r.request().postDataJSON();
       ids.push(id);
-      if (ids.length > 1)
+      if (ids.length > 1) {
         current = {
           ...state,
           consultations: [
@@ -249,6 +252,7 @@ test("only confirmed non-delivery releases the request id for an explicit retry"
             },
           ],
         };
+      }
       return r.abort();
     }
     return r.fulfill({ json: {} });

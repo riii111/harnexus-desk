@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+
 import {
   columns,
   describe,
@@ -78,10 +79,12 @@ export function useReport() {
         request && ["sent", "unread", "read", "closed", "stopped"].includes(request.state);
       const delivered = confirmed || next.team.some((r) => r.id === id);
       if (!delivered && request?.state !== "not_sent") continue;
-      if (delivered && sent.draft && sent.draft === cache.drafts.get(sent.key))
+      if (delivered && sent.draft && sent.draft === cache.drafts.get(sent.key)) {
         cache.drafts.delete(sent.key);
-      if (delivered && sent.choice && sent.choice === cache.choices.get(sent.key))
+      }
+      if (delivered && sent.choice && sent.choice === cache.choices.get(sent.key)) {
         cache.choices.delete(sent.key);
+      }
       if (cache.retries.get(sent.key)?.id === id) cache.retries.delete(sent.key);
       cache.pending.delete(id);
     }
@@ -94,6 +97,7 @@ export function useReport() {
     );
   }, [cache]);
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- 状態の更新はリクエストの完了後に行う。
     void load();
     const timer = setInterval(load, 2000);
     return () => clearInterval(timer);
@@ -247,13 +251,14 @@ export function useReport() {
   const visible = items.filter((r) => !state.excluded.includes(r.item.group));
   const unread = visible.filter((r) => r.unread);
   function nextUnread() {
-    if (unread.length)
+    if (unread.length) {
       open(
         unread[
           (unread.findIndex((r) => r.item.key === (selected ?? cache.lastOpened)) + 1) %
             unread.length
         ].item.key,
       );
+    }
   }
   return {
     state,

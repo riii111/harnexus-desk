@@ -1,6 +1,6 @@
+import { cva, type VariantProps } from "class-variance-authority";
 // Adapted from shadcn/ui Button (see shadcn-LICENSE.txt).
 import type { ComponentProps } from "react";
-import { cva, type VariantProps } from "class-variance-authority";
 const styles = cva(
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50",
   {
