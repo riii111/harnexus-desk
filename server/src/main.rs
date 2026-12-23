@@ -9,6 +9,7 @@ mod observe;
 mod prstate;
 mod reconcile;
 mod refresh;
+mod reservation_preview;
 mod store;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -34,6 +35,9 @@ fn main() -> Result<()> {
         Some((mode, args)) if mode == "morning" => cli::morning(args),
         Some((mode, args)) if mode == "report" => common::run(args),
         Some((mode, [path])) if mode == "picker" => http::picker(Path::new(path)),
+        Some((mode, [path])) if mode == "reservation-preview" => {
+            reservation_preview::serve(Path::new(path))
+        }
         _ => bail!("usage: harnexus-desk morning --help | report --help | picker PLAN"),
     }
 }
