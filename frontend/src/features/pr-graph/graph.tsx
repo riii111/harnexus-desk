@@ -20,88 +20,134 @@ import {
   GitPullRequestClosed,
   GitMerge,
   CircleHelp,
+  CircleCheck,
+  CircleX,
+  Clock,
+  UserCheck,
+  UserX,
+  UserRound,
+  GitBranch,
 } from "lucide-react";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 
 import { itemPrUrls, type PrGraphEntry, type Item } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
-import { graphLayout } from "./layout";
-import { prGraphView } from "./pr-graph";
+import { graphLayout, stepY } from "./layout";
+import { prGraphView, prStatus } from "./pr-graph";
 import { useGraphWidth } from "./use-graph-width";
 
 type GraphNode = Node<
-  { entry: PrGraphEntry; onSelect: () => void; cyclic: boolean; group: string },
+  { entry: PrGraphEntry; onSelect: () => void; status: ReturnType<typeof prStatus>; group: string },
   "live"
 >;
 
-function LiveNode({ data: { entry, onSelect, cyclic, group } }: NodeProps<GraphNode>) {
-  const status =
-    entry.snapshot?.state === "MERGED"
-      ? "Merged"
-      : entry.snapshot?.state === "CLOSED"
-        ? "Closed"
-        : entry.snapshot?.state === "OPEN"
-          ? entry.snapshot.draft
-            ? "Draft"
-            : "Open"
-          : "未確認";
+function LiveNode({ data: { entry, onSelect, status, group } }: NodeProps<GraphNode>) {
+  const { state, candidate, blockers, ci, review, waiting, hasDependencies } = status;
+  const [anchor, setAnchor] = useState<DOMRect>();
   const Icon =
-    status === "Merged"
-      ? GitMerge
-      : status === "Closed"
-        ? GitPullRequestClosed
-        : status === "Draft"
-          ? GitPullRequestDraft
-          : status === "Open"
-            ? GitPullRequest
-            : CircleHelp;
-  const indicators = [
-    entry.snapshot?.ci && (entry.snapshot.ciStale ? "前回確認: " : "") + entry.snapshot.ci,
-    entry.snapshot?.reviewDecision === "APPROVED"
-      ? "レビュー承認済み"
-      : entry.snapshot?.reviewDecision === "CHANGES_REQUESTED"
-        ? "変更依頼"
-        : entry.snapshot?.reviewDecision === "REVIEW_REQUIRED"
-          ? "レビュー待ち"
-          : "",
-    entry.snapshot?.merge === "DIRTY" ? "競合" : "",
-    entry.error || (cyclic ? "関係が循環しています" : ""),
-  ].filter(Boolean);
+    {
+      Merged: GitMerge,
+      Closed: GitPullRequestClosed,
+      Draft: GitPullRequestDraft,
+      Open: GitPullRequest,
+      未確認: CircleHelp,
+    }[state] ?? CircleHelp;
+  const CiIcon =
+    ci === "success"
+      ? CircleCheck
+      : ci === "failure"
+        ? CircleX
+        : ci === "pending"
+          ? Clock
+          : CircleHelp;
+  const ReviewIcon =
+    review === "APPROVED" ? UserCheck : review === "CHANGES_REQUESTED" ? UserX : UserRound;
+  const title = entry.title || entry.branches?.title || "タイトル取得不可";
+  const number = "#" + entry.url.split("/").pop();
+  const reason = candidate ? "マージ候補" : blockers[0] || state;
+  const details = [
+    state + " PR " + number,
+    group,
+    entry.url.split("/").slice(3, 5).join("/"),
+    title + (entry.titleStale ? "（前回確認）" : ""),
+    entry.snapshot?.ciStale ? "前回確認: " + entry.snapshot.ci : entry.snapshot?.ci || "CI未確認",
+    review === "APPROVED" ? "レビュー承認済み" : review === null ? "レビュー判定なし" : "",
+    hasDependencies && !waiting.length ? "先行PRマージ済み" : "",
+    ...blockers,
+    candidate ? "マージ候補（必須チェックの網羅性はGitHubで確認）" : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   return (
     <button
-      className="prnode"
-      onClick={onSelect}
-      title={[
-        group,
-        entry.branches?.headRepository,
-        entry.title || entry.branches?.title,
-        ...indicators,
-      ]
-        .filter(Boolean)
-        .join("\n")}
+      onMouseEnter={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
+      onMouseLeave={() => setAnchor(undefined)}
+      onFocus={(e) => {
+        if (e.currentTarget.matches(":focus-visible")) {
+          setAnchor(e.currentTarget.getBoundingClientRect());
+        }
+      }}
+      onBlur={() => setAnchor(undefined)}
+      className={`prnode live-pr ${candidate ? "candidate" : ""}`}
+      onClick={() => {
+        setAnchor(undefined);
+        onSelect();
+      }}
+      title={details}
+      aria-label={details}
     >
       <Handle type="target" position={Position.Top} />
       <Handle type="source" id="bottom" position={Position.Bottom} />
       <Handle type="source" id="right" position={Position.Right} />
       <Handle type="target" id="left" position={Position.Left} />
-      <span
-        className={`pr-mark ${status}`}
-        aria-label={`${status} PR #${entry.url.split("/").pop()}`}
-      >
-        <Icon size={14} />
-        {status} · #{entry.url.split("/").pop()}
+      <span className="pr-summary">
+        <span className={`pr-mark ${state}`}>
+          <Icon size={17} />
+          {number}
+        </span>
+        <span className="pr-reason">{reason}</span>
       </span>
-      {group && <small className="prnode-group">{group}</small>}
-      <small> {entry.branches?.headRepository || entry.url.split("/").slice(3, 5).join("/")}</small>
-      <strong>
-        {entry.title || entry.branches?.title || "タイトル取得不可"}
-        {entry.titleStale ? "（前回確認）" : ""}
-      </strong>
-      <small>
-        {entry.stale ? "前回確認 · " : ""}
-        {indicators.join(" · ")}
-      </small>
+      <strong>{title}</strong>
+      <span className="pr-signals">
+        <CiIcon
+          size={16}
+          className={
+            ci === "success" ? "green" : ci === "failure" ? "red" : ci === "pending" ? "orange" : ""
+          }
+        />
+        <ReviewIcon
+          size={16}
+          className={
+            review === "APPROVED"
+              ? "green"
+              : review === "CHANGES_REQUESTED"
+                ? "red"
+                : review === "REVIEW_REQUIRED"
+                  ? "orange"
+                  : ""
+          }
+        />
+        {hasDependencies && <GitBranch size={16} className={waiting.length ? "orange" : "green"} />}
+        {group && <span className="prnode-group">{group}</span>}
+      </span>
+      {anchor &&
+        createPortal(
+          <span
+            className="pr-hint"
+            aria-hidden="true"
+            style={{
+              left: Math.max(8, Math.min(anchor.left, window.innerWidth - 316)),
+              ...(anchor.top > window.innerHeight / 2
+                ? { bottom: window.innerHeight - anchor.top + 6 }
+                : { top: anchor.bottom + 6 }),
+            }}
+          >
+            {details}
+          </span>,
+          document.body,
+        )}
     </button>
   );
 }
@@ -130,7 +176,9 @@ function DependencyWire({
   data,
 }: EdgeProps<DependencyEdge>) {
   const lane = data!.lane;
-  const path = `M ${sourceX} ${sourceY} H ${sourceX + 16} V ${sourceY + 120} H ${lane} V ${targetY + 120} H ${targetX - 16} V ${targetY} H ${targetX}`;
+  const path = !lane
+    ? `M ${sourceX} ${sourceY} V ${(sourceY + targetY) / 2} H ${targetX} V ${targetY}`
+    : `M ${sourceX} ${sourceY} H ${sourceX + 10} V ${sourceY + 86} H ${lane} V ${targetY + 86} H ${targetX - 10} V ${targetY} H ${targetX}`;
 
   return (
     <BaseEdge
@@ -190,16 +238,19 @@ function Graph({
     if (selected && event.key === "Escape") select(undefined);
   });
 
-  const { byUrl, parents, cyclic, shown, visibleParents, visibleDependencies } = prGraphView(
-    allEntries,
-    entries,
+  const [showEnded, setShowEnded] = useState(false);
+  const visible = entries.filter(
+    (entry) => showEnded || !["MERGED", "CLOSED"].includes(entry.snapshot?.state || ""),
   );
+  const relations = prGraphView(allEntries, visible);
+  const { byUrl, parents, shown, visibleParents, visibleDependencies } = relations;
   const { positions, groups, sections, connected, totals } = graphLayout(
-    entries,
+    visible,
     allItems,
     visibleParents,
     visibleDependencies,
     viewportWidth,
+    entries,
   );
   const nodes: Node[] = [
     ...sections.map((section, index) => ({
@@ -222,7 +273,7 @@ function Graph({
       selectable: false,
       draggable: false,
     })),
-    ...entries.map((entry) => {
+    ...visible.map((entry) => {
       const id = entry.url.toLowerCase(),
         [x, y] = positions.get(id)!;
       const name = groups.get(id)?.join("・") || "所属不明";
@@ -235,14 +286,16 @@ function Graph({
         data: {
           entry,
           onSelect: () => select(id),
-          cyclic: cyclic.has(id),
+          status: prStatus(entry, relations),
           group: connected.has(id) ? `${name}　${total.merged} / ${total.total}件` : "",
         },
       };
     }),
   ];
   let dependencyLane = 282;
-  for (const [x] of positions.values()) dependencyLane = Math.max(dependencyLane, x + 282);
+  for (const id of connected) {
+    dependencyLane = Math.max(dependencyLane, positions.get(id)![0] + 258);
+  }
   const edges = [
     ...visibleParents.map(([to, from]) => ({
       id: `branch:${from}:${to}`,
@@ -251,16 +304,21 @@ function Graph({
       sourceHandle: "bottom",
       markerEnd: { type: MarkerType.ArrowClosed },
     })),
-    ...visibleDependencies.map(({ from, to }) => ({
-      id: `dependency:${from}:${to}`,
-      source: from,
-      target: to,
-      sourceHandle: "right",
-      targetHandle: "left",
-      type: "dependency",
-      data: { lane: dependencyLane },
-      markerEnd: { type: MarkerType.ArrowClosed },
-    })),
+    ...visibleDependencies.map(({ from, to }) => {
+      const direct =
+        positions.get(to)![1] - positions.get(from)![1] === stepY && parents.get(to) !== from;
+
+      return {
+        id: `dependency:${from}:${to}`,
+        source: from,
+        target: to,
+        sourceHandle: direct ? "bottom" : "right",
+        targetHandle: direct ? undefined : "left",
+        type: "dependency",
+        data: { lane: direct ? 0 : dependencyLane },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#9974ee" },
+      };
+    }),
   ];
   const chosen = selected && shown.has(selected) && byUrl.get(selected);
   const associated = chosen
@@ -274,35 +332,24 @@ function Graph({
           (entry.dependsOn || []).some((url) => url.toLowerCase() === selected),
       )
     : [];
-  const blockers: string[] = [];
-  if (chosen) {
-    const p = chosen.snapshot || {};
-    if (cyclic.has(chosen.url.toLowerCase())) blockers.push("ブランチ関係が循環しています");
-    if (chosen.error) blockers.push(chosen.error);
-    if (p.state === "OPEN" && parent) {
-      blockers.push(
-        parent.snapshot?.state === "MERGED"
-          ? "マージ後の取り込み先を確認"
-          : `PR #${parent.url.split("/").pop()}待ち`,
-      );
-    }
-    if (p.state === "OPEN" && p.merge === "DIRTY") blockers.push("競合の解消待ち");
-    if (p.state === "OPEN" && p.ci?.includes("失敗")) {
-      blockers.push(p.ciStale ? "CIの再確認待ち" : "CIの修正待ち");
-    }
-    if (p.state === "OPEN" && p.reviewDecision === "REVIEW_REQUIRED") blockers.push("レビュー待ち");
-    if (p.state === "OPEN" && p.merge === "BLOCKED") blockers.push("GitHubのマージ条件を確認");
-    if (p.state === "OPEN" && p.merge === "BEHIND") blockers.push("取り込み先の更新待ち");
-    if (p.state === "OPEN" && !["CLEAN", "DIRTY", "BLOCKED", "BEHIND"].includes(p.merge || "")) {
-      blockers.push("マージ可否を確認");
-    }
-  }
+  const blockers = chosen ? prStatus(chosen, relations).blockers : [];
 
   return (
     <div className="map" ref={container}>
       <div className="legend">
         {entries.filter((entry) => entry.snapshot?.state === "MERGED").length} / {entries.length}{" "}
-        件マージ済み　 Open · Draft · Merged · Closed · 未確認　━━▶ 親子関係　┄┄▶ 作業上の依存
+        件マージ済み
+        <label>
+          <input
+            type="checkbox"
+            checked={showEnded}
+            onChange={(event) => setShowEnded(event.target.checked)}
+          />{" "}
+          Merged・Closedを表示
+        </label>
+        {!!visibleParents.length && <span>━━▶ 親子関係</span>}
+        {!!visibleDependencies.length && <span>┄┄▶ 作業上の依存</span>}
+        {!visible.length && <span>表示するPRがありません</span>}
       </div>
       <ReactFlow
         nodes={nodes}
@@ -310,6 +357,8 @@ function Graph({
         nodeTypes={graphNodeTypes}
         edgeTypes={graphEdgeTypes}
         defaultViewport={{ x: 20, y: 20, zoom: 1 }}
+        panOnScroll
+        zoomOnScroll={false}
         minZoom={0.01}
         nodesDraggable={false}
         nodesConnectable={false}

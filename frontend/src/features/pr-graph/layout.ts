@@ -1,9 +1,8 @@
 import { itemPrUrls, type Item, type PrGraphEntry } from "../../shared/api/report";
 import { graphPositions } from "../../shared/lib/graph-layout";
 
-const width = 232;
-const stepX = 280;
-const stepY = 250;
+const stepX = 248;
+export const stepY = 176;
 
 export function graphLayout(
   entries: PrGraphEntry[],
@@ -11,6 +10,7 @@ export function graphLayout(
   parents: [string, string][],
   dependencies: { from: string; to: string }[],
   viewportWidth: number,
+  scope: PrGraphEntry[],
 ) {
   const groups = new Map<string, string[]>();
   for (const { item } of items) {
@@ -27,10 +27,11 @@ export function graphLayout(
     ...dependencies.flatMap(({ from, to }) => [from, to]),
   ]);
   const linked = entries.filter((entry) => connected.has(entry.url.toLowerCase()));
+  const links = [...parents, ...dependencies.map(({ from, to }) => [to, from])];
   const linkedPositions = graphPositions(
     linked.map((entry) => ({
       id: entry.url.toLowerCase(),
-      parents: parents
+      parents: links
         .filter(([child]) => child === entry.url.toLowerCase())
         .map(([, parent]) => parent),
     })),
@@ -44,19 +45,23 @@ export function graphLayout(
   }
   const buckets = new Map<string, PrGraphEntry[]>();
   const totals = new Map<string, { merged: number; total: number }>();
-  for (const entry of entries) {
+  for (const entry of scope) {
     const id = entry.url.toLowerCase();
     const name = groups.get(id)?.join("・") || "所属不明";
     const total = totals.get(name) || { merged: 0, total: 0 };
     total.total++;
     if (entry.snapshot?.state === "MERGED") total.merged++;
     totals.set(name, total);
+  }
+  for (const entry of entries) {
+    const id = entry.url.toLowerCase();
+    const name = groups.get(id)?.join("・") || "所属不明";
     if (connected.has(id)) continue;
     const bucket = buckets.get(name) || [];
     bucket.push(entry);
     buckets.set(name, bucket);
   }
-  const columns = Math.max(1, Math.floor((viewportWidth - 40) / stepX));
+  const columns = Math.max(1, Math.floor((viewportWidth - 56) / stepX));
   const sections: {
     name: string;
     x: number;
@@ -66,18 +71,34 @@ export function graphLayout(
     merged: number;
     total: number;
   }[] = [];
+  const available = viewportWidth - 40;
+  let nextX = 0;
+  let rowHeight = 0;
+  const pairColumns = Math.floor((available - 48) / stepX);
   for (const [name, bucket] of buckets) {
-    const rows = Math.ceil(bucket.length / columns);
-    const sectionWidth = Math.min(columns, bucket.length) * stepX - (stepX - width) + 32;
-    const height = rows * stepY + 40;
-    sections.push({ name, x: 0, y: nextY, width: sectionWidth, height, ...totals.get(name)! });
+    const maxColumns =
+      buckets.size > 1 && pairColumns >= 2
+        ? nextX && available - nextX >= 264
+          ? Math.floor((available - nextX - 16) / stepX)
+          : Math.ceil(pairColumns / 2)
+        : columns;
+    const span = Math.min(maxColumns, bucket.length);
+    const sectionWidth = span * stepX + 16;
+    const height = Math.ceil(bucket.length / span) * 140 + 40;
+    if (nextX && nextX + sectionWidth > available) {
+      nextY += rowHeight + 16;
+      nextX = 0;
+      rowHeight = 0;
+    }
+    sections.push({ name, x: nextX, y: nextY, width: sectionWidth, height, ...totals.get(name)! });
     bucket.forEach((entry, index) =>
       positions.set(entry.url.toLowerCase(), [
-        16 + (index % columns) * stepX,
-        nextY + 40 + Math.floor(index / columns) * stepY,
+        nextX + 16 + (index % span) * stepX,
+        nextY + 40 + Math.floor(index / span) * 140,
       ]),
     );
-    nextY += height + 24;
+    rowHeight = Math.max(rowHeight, height);
+    nextX += sectionWidth + 16;
   }
 
   return { groups, positions, sections, connected, totals };
