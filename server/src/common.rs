@@ -164,7 +164,7 @@ fn validate_task(task: &Value) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn validate(report: &Value) -> Result<()> {
+fn validate(report: &Value) -> Result<()> {
     ensure!(report["version"] == 1, "invalid version");
     let tasks = report["tasks"].as_array().context("invalid tasks")?;
     ensure!(

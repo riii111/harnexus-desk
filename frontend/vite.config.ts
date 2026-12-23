@@ -5,7 +5,7 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 export default defineConfig(({ mode }) => ({
   plugins: [tailwind(), viteSingleFile()],
   build:
-    mode === "live" || mode === "picker" || mode === "reservation"
+    mode === "live" || mode === "picker"
       ? { outDir: `dist-${mode}`, rolldownOptions: { input: `${mode}.html` } }
       : {},
 }));
