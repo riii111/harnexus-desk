@@ -239,6 +239,9 @@ console.log(describe(state,state.items[0]).column);"""
         config.write_text(json.dumps(settings))
         self.assertEqual(self.refresh_observation()["completion"], "verified")
         self.assertEqual(column(), "done")
+        settings["reason"] = "観測したCIは成功したが、必須チェックの網羅性を確認できない"
+        config.write_text(json.dumps(settings))
+        self.assertEqual(self.refresh_observation()["completion"], "verified")
         settings["head"] = "c" * 40
         config.write_text(json.dumps(settings))
         current = self.refresh_observation()
@@ -250,6 +253,7 @@ console.log(describe(state,state.items[0]).column);"""
         settings.update(head=head, stopped=False)
         config.write_text(json.dumps(settings))
         self.assertNotEqual(self.refresh_observation().get("completion"), "verified")
+        self.assertEqual(column(), "ci")
         settings.update(stopped=True, ci="pending")
         config.write_text(json.dumps(settings))
         self.assertEqual(self.refresh_observation()["draftPhase"], "ci_pending")
@@ -262,6 +266,25 @@ console.log(describe(state,state.items[0]).column);"""
         config.write_text(json.dumps(settings))
         self.assertEqual(self.refresh_observation()["completion"], "stopped")
         self.assertEqual(column(), "stopped")
+
+        entry["completion_target"] = "draft_pr"
+        ledger.write_text(json.dumps(entry))
+        settings.update(prState="OPEN", draft=True, reason="担当が確認を依頼")
+        config.write_text(json.dumps(settings))
+        self.assertEqual(self.refresh_observation()["completion"], "stopped")
+        def assess():
+            return json.loads(self.cli("assess", self.key, "fixture-worker", "fixture-turn",
+                                       body=json.dumps({"outcome": "completed", "questions": []})))
+
+        self.assertEqual(assess()["completion"], "verified")
+        self.assertEqual(column(), "done")
+        self.assertEqual(self.refresh_observation()["completion"], "verified")
+        self.assertEqual(column(), "done")
+        settings["head"] = "c" * 40
+        config.write_text(json.dumps(settings))
+        self.assertEqual(assess()["completion"], "unknown")
+        self.assertNotEqual(column(), "done")
+        self.assertNotIn("testEvidence", self.refresh_observation())
 
     def refresh_observation(self):
         self.assertEqual(self.request("refresh", "{}")[0], 200)
