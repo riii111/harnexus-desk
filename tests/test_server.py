@@ -239,6 +239,9 @@ console.log(describe(state,state.items[0]).column);"""
         config.write_text(json.dumps(settings))
         self.assertEqual(self.refresh_observation()["completion"], "verified")
         self.assertEqual(column(), "done")
+        settings["reason"] = "観測したCIは成功したが、必須チェックの網羅性を確認できない"
+        config.write_text(json.dumps(settings))
+        self.assertEqual(self.refresh_observation()["completion"], "verified")
         settings["head"] = "c" * 40
         config.write_text(json.dumps(settings))
         current = self.refresh_observation()
@@ -250,6 +253,7 @@ console.log(describe(state,state.items[0]).column);"""
         settings.update(head=head, stopped=False)
         config.write_text(json.dumps(settings))
         self.assertNotEqual(self.refresh_observation().get("completion"), "verified")
+        self.assertEqual(column(), "ci")
         settings.update(stopped=True, ci="pending")
         config.write_text(json.dumps(settings))
         self.assertEqual(self.refresh_observation()["draftPhase"], "ci_pending")
@@ -263,8 +267,48 @@ console.log(describe(state,state.items[0]).column);"""
         self.assertEqual(self.refresh_observation()["completion"], "stopped")
         self.assertEqual(column(), "stopped")
 
+        entry["completion_target"] = "draft_pr"
+        ledger.write_text(json.dumps(entry))
+        settings.update(prState="OPEN", draft=True, reason="担当が確認を依頼")
+        config.write_text(json.dumps(settings))
+        self.assertEqual(self.refresh_observation()["completion"], "stopped")
+
+        def assess(**fields):
+            return json.loads(self.cli("assess", self.key, "fixture-worker", "fixture-turn",
+                                       body=json.dumps({"outcome": "completed", "questions": [], **fields})))
+
+        (self.root / "pause-once").touch()
+        self.assertEqual(self.request("refresh", "{}")[0], 200)
+        paused = self.root / "paused"
+        for _ in range(100):
+            if paused.exists():
+                break
+            time.sleep(0.05)
+        self.assertTrue(paused.exists())
+        self.assertEqual(assess()["completion"], "verified")
+        self.assertEqual(column(), "done")
+        paused.unlink()
+        self.assertEqual(self.wait_for_refresh()["completion"], "verified")
+        self.assertEqual(column(), "done")
+        self.assertEqual(self.refresh_observation()["completion"], "verified")
+        self.assertEqual(column(), "done")
+        settings["head"] = "c" * 40
+        config.write_text(json.dumps(settings))
+        self.assertEqual(assess()["completion"], "unknown")
+        self.assertNotEqual(column(), "done")
+        self.assertNotIn("testEvidence", self.refresh_observation())
+
+        review_file = self.root / "state"
+        review_file.write_text(json.dumps(dict(json.loads(review_file.read_text()), head=settings["head"])))
+        self.assertEqual(assess(commit=settings["head"])["completion"], "unknown")
+        self.assertEqual(self.refresh_observation()["completion"], "unknown")
+        self.assertNotEqual(column(), "done")
+
     def refresh_observation(self):
         self.assertEqual(self.request("refresh", "{}")[0], 200)
+        return self.wait_for_refresh()
+
+    def wait_for_refresh(self):
         for _ in range(100):
             state = json.loads(self.request("state")[1])
             if not state["refreshing"]:

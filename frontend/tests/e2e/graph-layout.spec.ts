@@ -51,6 +51,10 @@ for (const width of [1440, 600]) {
       await page.goto(url);
       await page.getByRole("button", { name: "PRの関係図" }).click();
 
+      await expect(page.locator(".prnode")).toHaveCount(13);
+
+      await page.getByLabel("Merged・Closedを表示").check();
+
       await expect(page.locator(".prnode")).toHaveCount(15);
       await expect(page.locator(".graph-section")).toContainText("2 / 15件マージ済み");
       await expect(page.locator(".graph-section span").first()).toHaveAttribute("title", group);
@@ -109,7 +113,7 @@ for (const width of [1440, 600]) {
         )
         .toBe(true);
 
-      await expect(page.locator(".prnode").first()).toHaveAttribute("title", new RegExp(title));
+      await expect(page.locator(".prnode").first()).toHaveAccessibleName(new RegExp(title));
 
       state = {
         ...state,
@@ -169,3 +173,104 @@ for (const width of [1440, 600]) {
     }
   });
 }
+
+test("six projects wrap at actual size and hidden dependencies still gate candidates", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const server = spawn("python3", ["../tests/fixtures/morning_live_fixture.py"]);
+  try {
+    const [data] = await once(server.stdout, "data");
+    const entries = Array.from({ length: 15 }, (_, i) => ({
+      url: `https://github.com/example/desk/pull/${100 + i}`,
+      title: [
+        "朝報の検索条件を保存",
+        "担当者別に通知をまとめる",
+        "CSV出力で文字化けを修正",
+        "レビュー依頼の再送",
+        "タイムラインの読み込みを高速化",
+      ][i % 5],
+      snapshot: {
+        state: "OPEN",
+        draft: i % 5 === 1,
+        merge: "CLEAN",
+        ciState: i % 5 === 2 ? "pending" : "success",
+        ci: i % 5 === 2 ? "必須CI実行中" : "必須CI通過",
+        reviewDecision: i % 5 === 3 ? "REVIEW_REQUIRED" : "APPROVED",
+        unresolvedThreads: 0,
+      },
+      dependsOn: [] as string[],
+    }));
+    const items = entries.map((entry, i) => ({
+      key: String(i),
+      group: ["朝報", "通知", "データ連携", "レビュー", "進捗管理", "運用改善"][
+        Math.floor(i / 2.5)
+      ],
+      title: entry.title,
+      observation: { prUrl: entry.url },
+    }));
+
+    await page.route("**/state", (route) =>
+      route.fulfill({
+        json: {
+          items,
+          prGraph: entries,
+          excluded: [],
+          refreshing: false,
+          team: [],
+          drafts: {},
+          consultations: [],
+        },
+      }),
+    );
+    await page.goto(String(data).trim());
+    await page.getByRole("button", { name: "PRの関係図" }).click();
+    const sections = page.locator(".graph-section");
+
+    await expect(sections).toHaveCount(6);
+    await expect
+      .poll(() =>
+        sections.evaluateAll(
+          (nodes) => new Set(nodes.map((node) => node.getBoundingClientRect().x)).size,
+        ),
+      )
+      .toBeGreaterThan(1);
+    await expect(page.locator(".prnode")).toHaveCount(15);
+    expect((await page.locator(".prnode").first().boundingBox())!.width).toBeGreaterThan(220);
+    await expect(page.locator(".legend")).not.toContainText("依存");
+
+    await page.screenshot({ path: testInfo.outputPath("six-projects.png") });
+    const child = page.locator(".prnode").filter({ hasText: "#104" });
+
+    await page.keyboard.press("Tab");
+    await child.focus();
+
+    await expect(page.locator(".pr-hint")).toContainText("必須CI通過");
+
+    await page.mouse.move(750, 450);
+    await page.mouse.wheel(0, 100);
+
+    await expect(page.locator(".pr-hint")).toHaveCount(0);
+
+    await page.mouse.wheel(0, -100);
+    await child.evaluate((node) => (node as HTMLElement).blur());
+    entries[4].dependsOn = [entries[0].url];
+
+    await expect(child).toContainText("PR #100待ち");
+    await expect(page.locator(".legend")).toContainText("作業上の依存");
+
+    await page.screenshot({ path: testInfo.outputPath("dependencies.png") });
+    entries[0].snapshot.state = "CLOSED";
+
+    await expect(child).toContainText("未マージで終了");
+    await expect(page.locator(".prnode")).toHaveCount(14);
+    await expect(page.locator(".legend")).not.toContainText("作業上の依存");
+
+    entries[0].snapshot.state = "MERGED";
+
+    await expect(child).toContainText("マージ候補");
+    await expect(page.locator(".legend")).toContainText("1 / 15");
+  } finally {
+    server.kill();
+  }
+});

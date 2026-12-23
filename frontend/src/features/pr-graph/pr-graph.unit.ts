@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { PrGraphEntry } from "../../shared/api/report.ts";
-import { prGraphRelations, prGraphView } from "./pr-graph.ts";
+import { prGraphRelations, prGraphView, prStatus } from "./pr-graph.ts";
 
 test("matches a unique branch and keeps explicit dependencies across repositories", () => {
   const branches = (base: string, head: string, repo = "a/repo") => ({
@@ -96,4 +96,40 @@ test("reports cyclic branch relations without drawing them", () => {
 
   assert.deepEqual([...result.cyclic].sort(), ["a", "b"]);
   assert.equal(result.parents.size, 0);
+});
+
+test("candidate needs current CI, review and merge evidence", () => {
+  const snapshot = {
+    state: "OPEN",
+    draft: false,
+    merge: "CLEAN",
+    reviewDecision: "APPROVED",
+    ciState: "success",
+    unresolvedThreads: 0,
+  };
+  const entry = { url: "child", snapshot };
+  const relations = prGraphRelations([entry]);
+
+  assert.ok(prStatus(entry, relations).candidate);
+
+  for (const change of [
+    { draft: true },
+    { draft: undefined },
+    { merge: "BLOCKED" },
+    { ciStale: true },
+    { ciState: "unknown" },
+    { ciState: "failure" },
+    { reviewDecision: "CHANGES_REQUESTED" },
+    { reviewDecision: undefined },
+    { unresolvedThreads: 1 },
+    { unresolvedThreads: null },
+  ]) {
+    assert.equal(
+      prStatus({ ...entry, snapshot: { ...snapshot, ...change } }, relations).candidate,
+      false,
+    );
+  }
+  for (const change of [{ stale: true }, { error: "取得失敗" }, { dependsOn: ["missing"] }]) {
+    assert.equal(prStatus({ ...entry, ...change }, relations).candidate, false);
+  }
 });

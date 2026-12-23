@@ -11,7 +11,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{App, actions, database, observe, report_at, report_thread, rows, store};
+use crate::{App, actions, database, observe, prstate, report_at, report_thread, rows, store};
 
 const LIMIT: u64 = 32768;
 
@@ -448,6 +448,25 @@ fn handle_question(
     Ok(())
 }
 
+fn assessment_fields(previous: &Value) -> Value {
+    let mut assessed = json!({});
+    for field in [
+        "completion",
+        "completionReason",
+        "draftPhase",
+        "question",
+        "questionKind",
+        "questions",
+        "evidence",
+        "testEvidence",
+    ] {
+        if let Some(value) = previous.get(field) {
+            assessed[field] = value.clone();
+        }
+    }
+    assessed
+}
+
 fn assess(
     desk: &Path,
     report: &Value,
@@ -470,28 +489,38 @@ fn assess(
     let record = observe::result_record(&format!("朝報結果: {}", source.trim()))
         .context("判定の形式が不正です")?;
     let mut db = store::connect(path)?;
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let snapshot = one(&tx, "SELECT data,error FROM snapshots WHERE item=?", [key])?;
+    let read_snapshot =
+        |db: &Connection| one(db, "SELECT data,error FROM snapshots WHERE item=?", [key]);
+    let snapshot = read_snapshot(&db)?;
     let mut previous: Value = snapshot.as_ref().map_or_else(
         || Ok(json!({})),
         |row| serde_json::from_str(string(&row["data"])),
     )?;
-    let old = one(
-        &tx,
-        "SELECT data FROM assessments WHERE item=? AND worker=? AND turn=?",
-        [key, worker, turn],
-    )?;
+    let read_assessment = |db: &Connection| {
+        one(
+            db,
+            "SELECT data FROM assessments WHERE item=? AND worker=? AND turn=?",
+            [key, worker, turn],
+        )
+    };
+    let old = read_assessment(&db)?;
     let mut merged = observe::result_record(string(&target["report"])).unwrap_or_else(|| json!({}));
-    if let Some(old) = old {
+    if let Some(old) = &old {
         let old: Value = serde_json::from_str(string(&old["data"]))?;
         merge(&mut merged, &old)?;
+    }
+    if record.get("commit").is_some() && record["commit"] != merged["commit"] {
+        merged["tests"] = Value::Null;
+    }
+    if record.get("outcome").is_some() && merged.get("waitFor").is_some() {
+        merged["waitFor"] = Value::Null;
     }
     merge(&mut merged, &record)?;
     if observe::result_record(&format!("朝報結果: {merged}")).is_none() {
         bail!("判定の形式が不正です");
     }
     target["completionTarget"] = json!(observe::completion_scope(&entry, &target, Some(&merged)));
-    let assessed = observe::assess(&entry, key, &target, &merged, Some(&previous))
+    let mut assessed = observe::assess(&entry, key, &target, &merged, Some(&previous))
         .context("到達の根拠を照合できません")?;
     if merged["outcome"] == "completed"
         && entry["pr"].is_null()
@@ -499,27 +528,47 @@ fn assess(
     {
         bail!("到達の根拠を照合できません");
     }
-    tx.execute("INSERT INTO assessments VALUES (?, ?, ?, ?) ON CONFLICT(item,worker,turn) DO UPDATE SET data=excluded.data", rusqlite::params![key, worker, turn, merged.to_string()])?;
-    if let Some(snapshot) = snapshot
+    let matching = snapshot.is_some()
         && previous["worker"]["thread"] == worker
-        && previous["worker"]["turnId"] == turn
-    {
-        if !entry["pr"].is_null()
-            && previous["completion"] == "unknown"
-            && let Some(obj) = previous.as_object_mut()
+        && previous["worker"]["turnId"] == turn;
+    let has_pr = !string(&entry["pr"]).is_empty();
+    if matching && has_pr {
+        let assessment = json!({"worker":worker,"turn":turn,"data":merged.to_string()});
+        previous = prstate::observe(desk, item(report, key)?, &previous, &[assessment])?;
+        if !previous["workerError"].is_null()
+            || previous["worker"]["thread"] != worker
+            || previous["worker"]["turnId"] != turn
+            || previous["worker"]["turn"] != "completed"
+            || matches!(
+                string(&previous["worker"]["status"]),
+                "active" | "inProgress"
+            )
+            || previous["prUrl"] != entry["pr"]
         {
-            obj.remove("completion");
-            obj.remove("completionReason");
+            bail!("担当または対象PRを再確認してください");
         }
+        assessed = assessment_fields(&previous);
+    } else if matching {
         merge(&mut previous, &assessed)?;
-        let row = json!({"data":previous.to_string(),"error":snapshot["error"]});
+    }
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if read_snapshot(&tx)? != snapshot || read_assessment(&tx)? != old {
+        bail!("照合中に朝報が更新されました。再実行してください");
+    }
+    tx.execute("INSERT INTO assessments VALUES (?, ?, ?, ?) ON CONFLICT(item,worker,turn) DO UPDATE SET data=excluded.data", rusqlite::params![key, worker, turn, merged.to_string()])?;
+    if matching {
+        let row = json!({"data":previous.to_string(),"error":snapshot.as_ref().and_then(|s|s.get("error"))});
         if actions::reconciliation_target(item(report, key)?, &row).is_none() {
             tx.execute("UPDATE reconciliation SET state='resolved', reason=NULL WHERE item=? AND worker=? AND turn=?", [key, worker, turn])?;
         }
-        tx.execute(
-            "UPDATE snapshots SET data=? WHERE item=?",
-            rusqlite::params![previous.to_string(), key],
-        )?;
+        if has_pr {
+            store::save_snapshot(&tx, key, &previous, string(&previous["checked"]))?;
+        } else {
+            tx.execute(
+                "UPDATE snapshots SET data=? WHERE item=?",
+                rusqlite::params![previous.to_string(), key],
+            )?;
+        }
     }
     tx.commit()?;
     print_json(&assessed)?;

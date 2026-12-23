@@ -135,14 +135,26 @@ impl App {
             .map(|row| serde_json::from_str::<Value>(row["data"].as_str().unwrap_or_default()))
             .transpose()?
             .unwrap_or_default();
-        let assessments = rows(
-            &db,
-            "SELECT worker,turn,data FROM assessments WHERE item=?",
-            [key],
-        )?;
+        let read_assessments = |db: &rusqlite::Connection| {
+            rows(
+                db,
+                "SELECT worker,turn,data FROM assessments WHERE item=? ORDER BY worker,turn",
+                [key],
+            )
+        };
 
-        let new = prstate::observe(&self.desk, item, &old, &assessments)?;
-        store::snapshot(&mut db, key, &new, string(&new, "checked")?)?;
+        let new = loop {
+            let assessments = read_assessments(&db)?;
+            let new = prstate::observe(&self.desk, item, &old, &assessments)?;
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            // 外部照会中に登録された判定を上書きしないよう、変更があれば照会し直す。
+            if read_assessments(&tx)? != assessments {
+                continue;
+            }
+            store::save_snapshot(&tx, key, &new, string(&new, "checked")?)?;
+            tx.commit()?;
+            break new;
+        };
         Ok((
             old["pr"]["state"].is_string()
                 && old["pr"]["state"] != "MERGED"

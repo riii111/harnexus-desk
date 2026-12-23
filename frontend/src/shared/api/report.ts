@@ -21,7 +21,9 @@ export type PrGraphEntry = {
     merge?: string;
     ci?: string;
     ciStale?: boolean;
-    reviewDecision?: string;
+    ciState?: string;
+    unresolvedThreads?: number | null;
+    reviewDecision?: string | null;
   };
 };
 
