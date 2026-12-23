@@ -86,12 +86,16 @@ fn validate_task(task: &Value) -> Result<()> {
     ensure!(
         matches!(
             completion["target"].as_str(),
-            Some("research" | "implementation" | "draft_pr")
+            Some("research" | "implementation" | "draft_pr" | "merge" | "unknown")
         ),
         "invalid target"
     );
     text(completion, "claimed")?;
     ensure!(completion["verified"].is_boolean(), "invalid verification");
+    ensure!(
+        completion["target"] != "unknown" || completion["verified"] == false,
+        "unknown target cannot be verified"
+    );
     let questions = task["questions"].as_array().context("invalid questions")?;
     let mut ids = HashSet::new();
     for q in questions {
@@ -296,4 +300,29 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         axum::serve(listener, router).await?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completion_targets_include_merge_and_unverified_unknown() -> Result<()> {
+        let mut report: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/common-report/report.json"
+        ))?;
+        for target in ["research", "implementation", "draft_pr", "merge"] {
+            report["tasks"][0]["completion"]["target"] = json!(target);
+            for verified in [false, true] {
+                report["tasks"][0]["completion"]["verified"] = json!(verified);
+                validate(&report)?;
+            }
+        }
+        report["tasks"][0]["completion"]["target"] = json!("unknown");
+        report["tasks"][0]["completion"]["verified"] = json!(false);
+        validate(&report)?;
+        report["tasks"][0]["completion"]["verified"] = json!(true);
+        assert!(validate(&report).is_err());
+        Ok(())
+    }
 }

@@ -21,11 +21,13 @@ export type CommonTask = {
   blocker: string | null;
   nextActor: "person" | "coordinator" | "worker" | "none" | "unknown";
   updatedAt: string;
-  completion: {
-    target: "research" | "implementation" | "draft_pr";
-    claimed: string;
-    verified: boolean;
-  };
+  completion:
+    | {
+        target: "research" | "implementation" | "draft_pr" | "merge";
+        claimed: string;
+        verified: boolean;
+      }
+    | { target: "unknown"; claimed: string; verified: false };
   questions: CommonQuestion[];
   pullRequests: PrGraphEntry[];
 };
@@ -76,9 +78,13 @@ export function project(report: CommonReport): Report {
       none: "なし",
       unknown: "未確認",
     }[task.nextActor];
-    const target = { research: "調査", implementation: "実装", draft_pr: "Draft PR" }[
-      task.completion.target
-    ];
+    const target = {
+      research: "調査",
+      implementation: "実装",
+      draft_pr: "Draft PR",
+      merge: "マージ",
+      unknown: "目標不明",
+    }[task.completion.target];
     const reportLines = [
       `目標: ${task.goal}`,
       `進捗: ${task.progress}`,
