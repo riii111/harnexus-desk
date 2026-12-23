@@ -25,11 +25,24 @@ export type Reservation = {
   operationId: string;
   proposal: SavedProposal;
 };
-export type Candidate = ReservationCandidate & { reservation: Reservation | null };
+export type Candidate = ReservationCandidate & {
+  reservation: Reservation | null;
+  morningUnavailable?: boolean;
+  morningReport?: {
+    progress: string;
+    blocker: string | null;
+    nextActor: string;
+    completion: { verified: boolean; reason?: string };
+    questions: { id: string; recipient: string; text: string }[];
+    coverage?: Record<string, string>;
+  } | null;
+};
 export type Snapshot = {
   candidates: Candidate[];
   selected: string[] | null;
   available: number;
+  connected?: boolean;
+  pendingOperation?: { operationId: string; key: string } | null;
   slot: {
     id: string;
     startsAt: string;
