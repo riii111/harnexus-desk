@@ -24,6 +24,13 @@ const labels: Record<string, string> = {
   expired: "期限切れ",
   unknown: "状態不明",
 };
+const actors: Record<string, string> = {
+  person: "本人",
+  coordinator: "統括役",
+  worker: "担当",
+  none: "なし",
+  unknown: "未確認",
+};
 
 type OperationResult = {
   operationId: string;
@@ -86,6 +93,8 @@ function App() {
   const [uncertain, setUncertain] = useState<{ operationId: string; key: string } | null>(null);
   const busy = useRef(false);
 
+  const unresolved = uncertain || snapshot?.pendingOperation || null;
+
   async function submit(
     name: string,
     data: { operationId?: string; key?: string; [key: string]: unknown },
@@ -138,18 +147,18 @@ function App() {
   }
 
   async function reconcile() {
-    if (!uncertain?.operationId || busy.current) return;
+    if (!unresolved?.operationId || busy.current) return;
     busy.current = true;
     setPending(true);
     try {
-      const result = await action("status", { operationId: uncertain.operationId });
+      const result = await action("status", { operationId: unresolved.operationId });
       if (!result || result.status === "unknown") {
         throw Error("unknown");
       }
       await refresh();
       setEditing((edits) => {
         const next = { ...edits };
-        delete next[uncertain.key];
+        delete next[unresolved.key];
 
         return next;
       });
@@ -182,9 +191,13 @@ function App() {
   return (
     <main className="reservation-preview">
       <h1>予約条件の試験</h1>
-      <p>架空の候補と模擬結果を使います。この画面から実際の予約はできません。</p>
+      <p>
+        {snapshot?.connected
+          ? "隔離した候補とホストを使います。本人確認と実際の予約はできません。"
+          : "架空の候補と模擬結果を使います。この画面から実際の予約はできません。"}
+      </p>
       {error && <p role="alert">{error}</p>}
-      {uncertain?.operationId && (
+      {unresolved?.operationId && (
         <button type="button" disabled={pending} onClick={() => void reconcile()}>
           操作結果を照会
         </button>
@@ -209,7 +222,7 @@ function App() {
                     checked={selected.includes(candidate.key)}
                     disabled={
                       pending ||
-                      !!uncertain ||
+                      !!unresolved ||
                       (!selected.includes(candidate.key) && selected.length >= snapshot.available)
                     }
                     onChange={(event) =>
@@ -225,7 +238,7 @@ function App() {
               ))}
               <button
                 type="button"
-                disabled={!selected.length || pending || !!uncertain}
+                disabled={!selected.length || pending || !!unresolved}
                 onClick={() => void submit("select", { keys: selected })}
               >
                 選択を確定
@@ -250,12 +263,37 @@ function App() {
                         <h2>{candidate.task}</h2>
                         <p>状態：{labels[candidate.reservation.status] ?? "照会不能"}</p>
                         <SavedConditions proposal={candidate.reservation.proposal} />
+                        {candidate.morningUnavailable && <p>対応する朝報を確認できません。</p>}
+                        {candidate.morningReport && (
+                          <section aria-label="朝報">
+                            <h3>朝報</h3>
+                            <p>進捗：{candidate.morningReport.progress}</p>
+                            <p>停止理由：{candidate.morningReport.blocker || "未確認"}</p>
+                            <p>
+                              次に動く人：{actors[candidate.morningReport.nextActor] ?? "未確認"}
+                            </p>
+                            {Object.values(candidate.morningReport.coverage || {}).some(
+                              (value) => !["complete", "observed", "reported"].includes(value),
+                            ) && <p>一部の報告情報は未確認です。</p>}
+                            {candidate.morningReport.questions
+                              .filter((question) => question.recipient === "person")
+                              .map((question) => (
+                                <p key={question.id}>本人への質問：{question.text}</p>
+                              ))}
+                            <p>
+                              到達確認：
+                              {candidate.morningReport.completion.verified ? "確認済み" : "未確認"}
+                              {candidate.morningReport.completion.reason &&
+                                `（${candidate.morningReport.completion.reason}）`}
+                            </p>
+                          </section>
+                        )}
                         {["awaiting_confirmation", "parent_pending", "ready"].includes(
                           candidate.reservation.status,
                         ) && (
                           <button
                             type="button"
-                            disabled={pending || !!uncertain}
+                            disabled={pending || !!unresolved}
                             onClick={() =>
                               setEditing((edits) => ({
                                 ...edits,
@@ -274,7 +312,7 @@ function App() {
                         ) && (
                           <button
                             type="button"
-                            disabled={pending || !!uncertain}
+                            disabled={pending || !!unresolved}
                             onClick={() =>
                               void submit("cancel", {
                                 operationId: crypto.randomUUID(),
@@ -298,7 +336,8 @@ function App() {
                         key={`${candidate.key}:${edit?.revision ?? "new"}:${edit?.status ?? "new"}`}
                         candidate={candidate}
                         slot={snapshot.slot}
-                        pending={pending || !!uncertain}
+                        fixedSlot={snapshot.connected}
+                        pending={pending || !!unresolved}
                         onPropose={(draft) => propose(candidate, draft, edit?.revision ?? null)}
                       />
                     )}

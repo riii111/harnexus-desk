@@ -253,3 +253,37 @@ test("candidate keys distinguish tasks with the same name", async ({ page }, inf
     server.kill();
   }
 });
+
+test("a saved uncertain operation remains visible after reload", async ({ page }) => {
+  const server = spawn("../target/debug/harnexus-desk", [
+    "reservation-preview",
+    "../tests/fixtures/reservation-preview.json",
+  ]);
+
+  try {
+    const [data] = await once(server.stdout, "data");
+    const url = String(data).trim();
+
+    await page.route("**/state", async (route) => {
+      const response = await route.fetch();
+      const state = await response.json();
+
+      state.selected = ["gh:org/repo#7"];
+      state.connected = true;
+      state.pendingOperation = { operationId: "operation-1", key: "gh:org/repo#7" };
+
+      await route.fulfill({ response, json: state });
+    });
+    await page.goto(url);
+
+    await expect(page.getByRole("button", { name: "操作結果を照会" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "条件を確認" })).toBeDisabled();
+
+    await page.reload();
+
+    await expect(page.getByRole("button", { name: "操作結果を照会" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "条件を確認" })).toBeDisabled();
+  } finally {
+    server.kill();
+  }
+});

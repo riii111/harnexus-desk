@@ -18,14 +18,16 @@ use uuid::Uuid;
 
 use crate::{RUNTIME, http};
 
-struct Preview {
-    snapshot: Value,
-    selected: Option<Vec<String>>,
-    reservations: HashMap<String, Value>,
-    operations: HashMap<String, Operation>,
+#[derive(Clone)]
+pub(crate) struct Preview {
+    pub(crate) snapshot: Value,
+    pub(crate) selected: Option<Vec<String>>,
+    pub(crate) reservations: HashMap<String, Value>,
+    pub(crate) operations: HashMap<String, Operation>,
 }
 
-struct Operation {
+#[derive(Clone)]
+pub(crate) struct Operation {
     kind: &'static str,
     input: Value,
     result: Value,
@@ -66,7 +68,7 @@ fn integer(value: &Value, name: &str) -> Result<u64> {
         .with_context(|| format!("invalid {name}"))
 }
 
-fn validate_snapshot(snapshot: &Value) -> Result<()> {
+pub(crate) fn validate_snapshot(snapshot: &Value) -> Result<()> {
     let slot = &snapshot["slot"];
     text(slot, "id")?;
     ensure!(
@@ -164,7 +166,7 @@ impl Preview {
             .saturating_sub(slot["usedNotRunning"].as_u64().unwrap_or(0))
     }
 
-    fn state(&self) -> Value {
+    pub(crate) fn state(&self) -> Value {
         let candidates: Vec<_> = self.snapshot["candidates"].as_array().into_iter().flatten().map(|item| json!({
             "key": item["key"], "task": item["task"], "slotId": self.snapshot["slot"]["id"],
             "purpose": item["grant"]["purpose"], "scope": item["grant"]["scope"],
@@ -175,7 +177,7 @@ impl Preview {
         json!({"candidates":candidates,"selected":self.selected,"slot":self.snapshot["slot"],"available":self.available()})
     }
 
-    fn select(&mut self, data: &Value) -> Result<Value> {
+    pub(crate) fn select(&mut self, data: &Value) -> Result<Value> {
         exact_fields(data, &["keys"])?;
         ensure!(self.selected.is_none(), "selection already fixed");
         let keys = strings(data, "keys")?;
@@ -199,7 +201,7 @@ impl Preview {
         Ok(self.state())
     }
 
-    fn propose(&mut self, data: &Value) -> Result<Value> {
+    pub(crate) fn propose(&mut self, data: &Value) -> Result<Value> {
         exact_fields(data, &["operationId", "key", "expectedRevision", "draft"])?;
         let operation_id = text(data, "operationId")?.to_owned();
         Uuid::parse_str(&operation_id)?;
@@ -297,7 +299,7 @@ impl Preview {
         Ok(result)
     }
 
-    fn cancel(&mut self, data: &Value) -> Result<Value> {
+    pub(crate) fn cancel(&mut self, data: &Value) -> Result<Value> {
         exact_fields(data, &["operationId", "key", "revision"])?;
         let operation_id = text(data, "operationId")?.to_owned();
         Uuid::parse_str(&operation_id)?;
