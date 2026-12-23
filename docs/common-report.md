@@ -25,4 +25,6 @@ Desk は各タスクから `revision` を生成し、表示時刻とは別に既
 
 `harnexus-desk report --parent PARENT --generation GENERATION --desk DESK` は `harnexus-crew reports` の読み取り結果を表示する。`--selection FILE` を指定すると、本人が旧朝報から選んだ範囲だけを照会する。選択ファイルの形式は Crew の [work-reports.md](https://github.com/riii111/harnexus-crew/blob/main/docs/work-reports.md) を参照する。起動時に選択内容を固定し、画面から照会先や範囲は変更できない。
 
+同じ画面の取得結果は最大10秒間共有し、取得中の重複照会をまとめる。既読の保存時は最新の報告を取得し、表示した版と照合する。
+
 Crew の取得失敗はエラーとして表示する。対象が空でも、網羅性を確認できない場合や旧項目との対応が不明な場合はその旨を表示する。対応不明の旧記録は従来の朝報画面で参照する。Crew の記録が不足する場合、空の質問や成果物を存在しないと判断せず、申告を確認済みと扱わない。旧朝報との到達判定・本人待ち・次の担当の一致は、記録元の整備後に結合試験で確認する。

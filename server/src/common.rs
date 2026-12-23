@@ -3,7 +3,7 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -17,7 +17,7 @@ use clap::Parser;
 use regex::Regex;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::Mutex};
 
 use crate::{RUNTIME, common_store, http};
 
@@ -284,11 +284,18 @@ enum Source {
         generation: String,
         selection: Option<Arc<tempfile::NamedTempFile>>,
         selected: Option<HashSet<String>>,
+        cache: Arc<Mutex<CrewCache>>,
     },
 }
 
+#[derive(Default)]
+struct CrewCache {
+    completed: Option<Instant>,
+    report: Option<Value>,
+}
+
 impl Source {
-    async fn read(&self) -> Result<Value> {
+    async fn read(&self, fresh: bool) -> Result<Value> {
         match self {
             Self::File(path) => parse(&fs::read(path)?),
             Self::Crew {
@@ -296,50 +303,68 @@ impl Source {
                 generation,
                 selection,
                 selected,
+                cache,
             } => {
-                let mut command = tokio::process::Command::new("harnexus-crew");
-                command.args(["reports", "--parent", parent, "--generation", generation]);
-                if let Some(file) = selection {
-                    command.arg("--selection").arg(file.path());
+                let requested = Instant::now();
+                let mut cache = cache.lock().await;
+                if cache.completed.is_some_and(|completed| {
+                    if fresh {
+                        completed >= requested
+                    } else {
+                        completed.elapsed() < Duration::from_secs(10)
+                    }
+                }) {
+                    return cache.report.clone().context("Crew report unavailable");
                 }
-                let output = tokio::time::timeout(
-                    Duration::from_secs(60),
-                    command.kill_on_drop(true).output(),
-                )
-                .await??;
-                ensure!(output.status.success(), "Crew report unavailable");
-                let report = parse(&output.stdout)?;
-                ensure!(
-                    report["coverage"]["parentTasks"].is_string()
-                        && report["coverage"]["legacyUnmatched"].is_array(),
-                    "Crew coverage unavailable"
-                );
-                ensure!(
-                    report["tasks"]
-                        .as_array()
-                        .is_some_and(|tasks| tasks.iter().all(|task| task["coverage"].is_object())),
-                    "Crew task coverage unavailable"
-                );
-                ensure!(
-                    report["tasks"].as_array().is_some_and(|tasks| tasks
-                        .iter()
-                        .all(|task| task["identity"]["parentThreadId"] == *parent
-                            && task["identity"]["generation"] == *generation)),
-                    "Crew report identity mismatch"
-                );
-                if let Some(selected) = selected {
+                let result: Result<Value> = async {
+                    let mut command = tokio::process::Command::new("harnexus-crew");
+                    command.args(["reports", "--parent", parent, "--generation", generation]);
+                    if let Some(file) = selection {
+                        command.arg("--selection").arg(file.path());
+                    }
+                    let output = tokio::time::timeout(
+                        Duration::from_secs(60),
+                        command.kill_on_drop(true).output(),
+                    )
+                    .await??;
+                    ensure!(output.status.success(), "Crew report unavailable");
+                    let report = parse(&output.stdout)?;
                     ensure!(
-                        report["tasks"]
-                            .as_array()
-                            .is_some_and(|tasks| tasks.iter().all(|task| {
-                                task["identity"]["taskId"]
-                                    .as_str()
-                                    .is_some_and(|id| selected.contains(id))
-                            })),
-                        "Crew report selection mismatch"
+                        report["coverage"]["parentTasks"].is_string()
+                            && report["coverage"]["legacyUnmatched"].is_array(),
+                        "Crew coverage unavailable"
                     );
+                    ensure!(
+                        report["tasks"].as_array().is_some_and(|tasks| tasks
+                            .iter()
+                            .all(|task| task["coverage"].is_object())),
+                        "Crew task coverage unavailable"
+                    );
+                    ensure!(
+                        report["tasks"].as_array().is_some_and(|tasks| tasks
+                            .iter()
+                            .all(|task| task["identity"]["parentThreadId"] == *parent
+                                && task["identity"]["generation"] == *generation)),
+                        "Crew report identity mismatch"
+                    );
+                    if let Some(selected) = selected {
+                        ensure!(
+                            report["tasks"]
+                                .as_array()
+                                .is_some_and(|tasks| tasks.iter().all(|task| {
+                                    task["identity"]["taskId"]
+                                        .as_str()
+                                        .is_some_and(|id| selected.contains(id))
+                                })),
+                            "Crew report selection mismatch"
+                        );
+                    }
+                    Ok(report)
                 }
-                Ok(report)
+                .await;
+                cache.completed = Some(Instant::now());
+                cache.report = result.as_ref().ok().cloned();
+                result
             }
         }
     }
@@ -380,7 +405,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
         else {
             return StatusCode::BAD_REQUEST.into_response();
         };
-        let Ok(report) = server.source.read().await else {
+        let Ok(report) = server.source.read(true).await else {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         };
         let current = report["tasks"].as_array().is_some_and(|tasks| {
@@ -402,7 +427,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
     }
     match name.as_str() {
         "" => Html(include_str!("../static/morning.html")).into_response(),
-        "state" => match server.source.read().await {
+        "state" => match server.source.read(false).await {
             Ok(report) => common_store::migrate(&server.desk, &report).map_or_else(
                 |_| {
                     (
@@ -466,9 +491,10 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             generation,
             selection,
             selected,
+            cache: Arc::default(),
         }
     };
-    RUNTIME.block_on(source.read())?;
+    RUNTIME.block_on(source.read(false))?;
     RUNTIME.block_on(async {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let host = listener.local_addr()?.to_string();

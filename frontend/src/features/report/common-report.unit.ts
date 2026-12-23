@@ -264,6 +264,11 @@ test("common and morning views agree for equivalent waiting and verified observa
     }));
     const old = { ...common, readOnly: false, items: [oldItem], questions: oldQuestions };
 
+    assert.equal(common.items[0].common?.nextActor, scenario.actor === "person" ? "本人" : "なし");
+    assert.match(
+      common.items[0].observation?.worker?.report || "",
+      new RegExp(`次の担当: ${scenario.actor === "person" ? "本人" : "なし"}`),
+    );
     assert.equal(describe(common, common.items[0]).column, scenario.column);
     assert.equal(describe(old, oldItem).column, scenario.column);
   }
