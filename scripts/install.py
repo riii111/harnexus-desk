@@ -1,11 +1,13 @@
 """Build a committed revision and atomically switch both Desk commands."""
 
+import hashlib
 import os
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
+PREVIOUS_LAUNCHER_SHA256 = "9cda38838e690c7a0f8aa6ed3704a722621baf6e812018bc55c4dea1d57403df"
 COMMANDS = ("harnexus-desk", "harnexus-desk-dispatch-picker")
 
 
@@ -62,6 +64,12 @@ def install(repo, root, bin_dir):
         link.symlink_to(release.name, target_is_directory=True)
         app.rename(release)
         link.replace(root / "current")
+
+        # 同名の独自コマンドを残すため、配布したランチャーと一致する場合だけ撤去する。
+        previous = bin_dir / "harnexus-desk-morning-report"
+        if previous.is_file() and not previous.is_symlink():
+            if hashlib.sha256(previous.read_bytes()).hexdigest() == PREVIOUS_LAUNCHER_SHA256:
+                previous.unlink()
 
 
 if __name__ == "__main__":

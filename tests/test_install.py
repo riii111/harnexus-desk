@@ -66,18 +66,28 @@ pathlib.Path({str(home / 'built')!r}).write_bytes(page)
                 result = subprocess.check_output([*launch, "hello world", "--flag"], env=env)
                 self.assertEqual(json.loads(result), ["picker", "hello world", "--flag"])
 
-            picker.write_text("updated")
-            git("commit", "-am", "update")
-            subprocess.run(cmd, env=env, check=True)
-            second = current.resolve(strict=True)
-            self.assertNotEqual(first, second)
-            self.assertEqual((home / "built").read_bytes(), b"updated")
-            self.assertTrue((first / "harnexus-desk").is_file())
+            previous = commands / "harnexus-desk-morning-report"
+            launcher = (ROOT / "tests/fixtures/previous-launcher.txt").read_bytes()
+            previous.write_bytes(launcher)
+            previous.chmod(0o755)
             picker.write_text("broken")
             git("commit", "-am", "broken")
             failed = subprocess.run(cmd, env=env, capture_output=True)
             self.assertNotEqual(failed.returncode, 0)
-            self.assertEqual(current.resolve(strict=True), second)
+            self.assertEqual(current.resolve(strict=True), first)
+            self.assertEqual(previous.read_bytes(), launcher)
+
+            picker.write_text("updated")
+            git("commit", "-am", "update")
+            subprocess.run(cmd, env=env, check=True)
+            self.assertFalse(previous.exists())
+            self.assertNotEqual(first, current.resolve(strict=True))
+            self.assertEqual((home / "built").read_bytes(), b"updated")
+            self.assertTrue((first / "harnexus-desk").is_file())
+
+            previous.write_text("custom")
+            subprocess.run(cmd, env=env, check=True)
+            self.assertEqual(previous.read_text(), "custom")
 
     def test_launch_command_default_data_and_missing_install(self):
         with tempfile.TemporaryDirectory() as tmp:
