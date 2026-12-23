@@ -21,11 +21,13 @@ fn source_id(mapping: &Value) -> Option<(&str, &str)> {
     {
         return None;
     }
+
     Some((thread, item))
 }
 
 pub(crate) fn target_id(mapping: &Value) -> Option<String> {
     let id = &mapping["identity"];
+
     Some(
         json!([
             id["parentThreadId"].as_str()?,
@@ -42,6 +44,7 @@ fn source(desk: &Path, thread: &str, item: &str) -> Result<Connection> {
     let report: Value = serde_json::from_slice(&fs::read(
         metadata["report"].as_str().context("missing old report")?,
     )?)?;
+
     observe::validate_report(&report)?;
     ensure!(
         report["reportThread"] == thread
@@ -50,6 +53,7 @@ fn source(desk: &Path, thread: &str, item: &str) -> Result<Connection> {
                 .is_some_and(|items| items.iter().any(|i| i["key"] == item)),
         "old item missing"
     );
+
     Ok(Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -90,8 +94,10 @@ fn import_one(
     }
     if existing.is_some() {
         tx.commit()?;
+
         return Ok(true);
     }
+
     tx.execute(
         "INSERT INTO legacy_mapping VALUES (?,?,?)",
         params![thread, item, target],
@@ -130,6 +136,7 @@ fn import_one(
         [item],
     )? {
         let key = json!([row["item"], row["worker"], row["turn"], row["id"]]).to_string();
+
         tx.execute(
             "INSERT OR IGNORE INTO legacy_records VALUES (?,?,?,?,?,?)",
             params![
@@ -143,6 +150,7 @@ fn import_one(
         )?;
     }
     tx.commit()?;
+
     Ok(true)
 }
 
@@ -160,6 +168,7 @@ pub(crate) fn migrate(desk: &Path, report: &Value) -> Result<Value> {
         }
     }
     let dir = desk.join("runs");
+
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -187,6 +196,7 @@ pub(crate) fn migrate(desk: &Path, report: &Value) -> Result<Value> {
             rejected += 1;
             continue;
         }
+
         if !import_one(&mut db, desk, thread, item, &target)? {
             rejected += 1;
         }
@@ -216,12 +226,14 @@ pub(crate) fn migrate(desk: &Path, report: &Value) -> Result<Value> {
             .as_str()
             .is_some_and(|id| visible.contains(id))
     });
+
     Ok(json!({"records":records,"rejected":rejected,"seen":seen}))
 }
 
 pub(crate) fn mark_read(desk: &Path, target: &str, revision: &str) -> Result<()> {
     let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
     db.execute("INSERT INTO common_seen VALUES (?,?) ON CONFLICT(target) DO UPDATE SET revision=excluded.revision", params![target, revision])?;
+
     Ok(())
 }
 
@@ -269,6 +281,7 @@ pub(crate) fn save_response_draft(
         db.execute("UPDATE common_response_drafts SET read_revision=?,snapshot=?,body=?,version=version+1 WHERE target=? AND kind=? AND question_id=? AND version=?", params![revision,snapshot.to_string(),body.to_string(),target,kind,question_id,expected_sql])?
     };
     ensure!(changed == 1, "draft changed");
+
     Ok(expected + 1)
 }
 
@@ -310,6 +323,7 @@ pub(crate) fn response_state(desk: &Path, target: &str) -> Result<Value> {
                 serde_json::from_str(draft[field].as_str().context("invalid archived draft")?)?;
         }
     }
+
     Ok(json!({"drafts":drafts,"operations":operations,"archived":archived}))
 }
 
@@ -353,6 +367,7 @@ pub(crate) fn archive_response_draft(
             body.to_string()
         ],
     )?;
+
     Ok(())
 }
 
@@ -399,11 +414,13 @@ pub(crate) fn reserve_response(
     drop(rows);
     drop(query);
     let id = wire["eventId"].as_str().context("missing event id")?;
+
     tx.execute(
         "INSERT INTO common_response_operations VALUES (?,?,?,?,?,'pending')",
         params![id, target, kind, question_id, wire.to_string()],
     )?;
     tx.commit()?;
+
     Ok(())
 }
 
@@ -414,6 +431,7 @@ pub(crate) fn response_operation(desk: &Path, target: &str, id: &str) -> Result<
         [target, id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
+
     Ok((serde_json::from_str(&wire)?, state))
 }
 
@@ -435,17 +453,20 @@ pub(crate) fn retry_operation(
     ] {
         ensure!(wire[field] == snapshot[field], "snapshot changed");
     }
+
     Ok(wire)
 }
 
 pub(crate) fn set_response_state(desk: &Path, target: &str, id: &str, state: &str) -> Result<()> {
     let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
     ensure!(db.execute("UPDATE common_response_operations SET state=CASE WHEN state='done' THEN state ELSE ? END WHERE target=? AND id=?", [state,target,id])? == 1, "missing operation");
+
     Ok(())
 }
 
 pub(crate) fn response_lock(desk: &Path) -> Result<Connection> {
     let path = desk.join("runs/response-lock.sqlite3");
+
     OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -456,12 +477,14 @@ pub(crate) fn response_lock(desk: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(std::time::Duration::from_secs(60))?;
     db.execute_batch("BEGIN IMMEDIATE")?;
+
     Ok(db)
 }
 
 pub(crate) fn begin_retry(desk: &Path, target: &str, id: &str) -> Result<()> {
     let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
     ensure!(db.execute("UPDATE common_response_operations SET state='pending' WHERE target=? AND id=? AND state='not_sent'", [target,id])? == 1, "operation cannot be retried");
+
     Ok(())
 }
 
@@ -473,10 +496,13 @@ mod tests {
     fn fixture() -> Result<(TempDir, Value)> {
         let dir = tempfile::tempdir()?;
         let base = dir.path();
+
         fs::create_dir_all(base.join("runs/morning"))?;
         let report_path = base.join("old-report.json");
+
         fs::write(&report_path, json!({"reportThread":"old", "items":[{"key":"manual:one", "group":"g", "title":"t", "summary":"s"}]}).to_string())?;
         let db_path = crate::database(base, "old");
+
         fs::write(
             db_path.with_extension("json"),
             json!({"report":report_path}).to_string(),
@@ -492,6 +518,7 @@ mod tests {
         )?;
         db.execute("INSERT INTO consultations (id,item,worker,body,mode,state,created) VALUES ('r1','manual:one','w','body','相談','unread',0)", [])?;
         let id = json!({"parentThreadId":"p", "generation":"g", "taskId":"t"});
+
         Ok((
             dir,
             json!({"tasks":[{"identity":id}], "legacyMappings":[{"reportThread":"old", "item":"manual:one", "identity":id}]}),
@@ -502,33 +529,47 @@ mod tests {
     fn imports_once_and_rejects_remapping() -> Result<()> {
         let (dir, mut report) = fixture()?;
         let first = migrate(dir.path(), &report)?;
+
         assert_eq!(first["rejected"], 0);
         assert_eq!(first["records"].as_array().context("records")?.len(), 2);
+
         let old = store::connect(&crate::database(dir.path(), "old"))?;
         old.execute("UPDATE drafts SET body='new old draft'", [])?;
         let again = migrate(dir.path(), &report)?;
+
         assert_eq!(again, first);
+
         report["tasks"][0]["identity"]["generation"] = json!("new");
         report["legacyMappings"][0]["identity"]["generation"] = json!("new");
         let moved = migrate(dir.path(), &report)?;
+
         assert_eq!(moved["rejected"], 1);
         assert_eq!(moved["records"].as_array().context("records")?.len(), 0);
+
         let old_body: String = old.query_row("SELECT body FROM drafts", [], |r| r.get(0))?;
+
         assert_eq!(old_body, "new old draft");
+
         Ok(())
     }
 
     #[test]
     fn read_revision_is_scoped_to_identity_and_survives_reload() -> Result<()> {
         let (dir, mut report) = fixture()?;
+
         migrate(dir.path(), &report)?;
         let target = target_id(&report["tasks"][0]).context("target")?;
+
         mark_read(dir.path(), &target, "2026-01-01T23:59:00Z")?;
         let reloaded = migrate(dir.path(), &report)?;
+
         assert_eq!(reloaded["seen"][0]["revision"], "2026-01-01T23:59:00Z");
         assert_eq!(reloaded["seen"][0]["target"], target);
+
         report["tasks"][0]["identity"]["generation"] = json!("next");
+
         assert_ne!(target_id(&report["tasks"][0]), Some(target));
+
         Ok(())
     }
 
@@ -536,6 +577,7 @@ mod tests {
     fn conflicting_or_missing_sources_are_not_imported() -> Result<()> {
         let (dir, mut report) = fixture()?;
         let second = json!({"parentThreadId":"p", "generation":"g", "taskId":"other"});
+
         report["tasks"]
             .as_array_mut()
             .context("tasks")?
@@ -545,13 +587,17 @@ mod tests {
             .context("mappings")?
             .push(json!({"reportThread":"old", "item":"manual:one", "identity":second}));
         let state = migrate(dir.path(), &report)?;
+
         assert_eq!(state["rejected"], 2);
         assert_eq!(state["records"].as_array().context("records")?.len(), 0);
+
         report["legacyMappings"] =
             json!([{"reportThread":"old", "item":"manual:missing", "identity":second}]);
         let missing = migrate(dir.path(), &report)?;
+
         assert_eq!(missing["rejected"], 1);
         assert_eq!(missing["records"].as_array().context("records")?.len(), 0);
+
         Ok(())
     }
 }

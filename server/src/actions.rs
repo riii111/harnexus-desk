@@ -10,6 +10,7 @@ pub(crate) fn text(value: &Value, maximum: usize) -> Result<&str> {
     if value.chars().count() > maximum {
         bail!("入力が不正");
     }
+
     Ok(value)
 }
 
@@ -19,6 +20,7 @@ pub(crate) fn request_id(value: &Value) -> Result<&str> {
     if parsed.to_string() != value {
         bail!("依頼番号が不正");
     }
+
     Ok(value)
 }
 
@@ -30,12 +32,14 @@ pub(crate) fn reconciliation_target(item: &Value, row: &Value) -> Option<(String
     if row.is_null() {
         return None;
     }
+
     let obs: Value = serde_json::from_str(row["data"].as_str()?).ok()?;
     let worker = &obs["worker"];
     let err = !row["error"].is_null() || !obs["workerError"].is_null();
     if matches!(worker["status"].as_str(), Some("active" | "inProgress")) && !err {
         return None;
     }
+
     let known = obs.get("question").is_some()
         || (item["workerThread"].as_str().is_some()
             && item["workerTurn"].as_str().is_some()
@@ -48,6 +52,7 @@ pub(crate) fn reconciliation_target(item: &Value, row: &Value) -> Option<(String
     {
         return None;
     }
+
     Some((
         worker["thread"].as_str().unwrap_or_default().into(),
         worker["turnId"].as_str().unwrap_or_default().into(),
@@ -89,11 +94,13 @@ fn question_answer(data: &Value, question: &Value) -> Result<(String, bool)> {
     if answer.is_empty() {
         bail!("回答を入力してください");
     }
+
     let body = format!(
         "対象の問い: {}\n回答: {}",
         question["text"].as_str().unwrap_or_default(),
         answer
     );
+
     Ok((body, hold))
 }
 
@@ -126,6 +133,7 @@ fn existing_request(
         {
             bail!("依頼番号が重複しています");
         }
+
         if let Some((turn, qid, qdata)) = question {
             let answer: Option<String> = db.query_row("SELECT answer FROM questions WHERE item=? AND worker=? AND turn=? AND id=? AND data=?",
                     params![key,worker.as_str().unwrap_or_default(),turn,qid,qdata], |r| r.get(0)).optional()?.flatten();
@@ -138,8 +146,10 @@ fn existing_request(
                 bail!("確認事項が一致しません");
             }
         }
+
         return Ok(true);
     }
+
     Ok(false)
 }
 
@@ -158,10 +168,12 @@ fn displayed_snapshot(db: &rusqlite::Connection, key: &str, displayed: &Value) -
     if !old["workerError"].is_null() || !old["prError"].is_null() {
         bail!("担当または対象版を取得できません");
     }
+
     let expected = json!({"worker":old["worker"]["thread"],"pr":old["pr"]["url"],"base":old["pr"]["base"],"head":old["pr"]["head"]});
     if displayed != &expected {
         bail!("表示後に担当または対象版が変わりました。更新して確認してください");
     }
+
     Ok(old)
 }
 
@@ -174,6 +186,7 @@ impl App {
         synchronous: bool,
     ) -> Result<Value> {
         let key = text(&data["item"], 512)?;
+
         self.item(key)?;
         let ident = request_id(&data["id"])?;
         let body = text(&data["body"], 16000)?;
@@ -212,6 +225,7 @@ impl App {
         if pr_url.unwrap_or_default() != old["pr"]["url"].as_str().unwrap_or_default() {
             bail!("対象PRが変わりました。更新してください");
         }
+
         let current = pr_url.map(prstate::pr_snapshot).transpose()?;
         if let Some(ref pr) = current
             && (pr["head"] != old["pr"]["head"] || pr["base"] != old["pr"]["base"])
@@ -256,6 +270,7 @@ impl App {
             .map_err(|e| if e.downcast_ref::<rusqlite::Error>().is_some_and(|e| matches!(e, rusqlite::Error::SqliteFailure(err,_) if err.code == rusqlite::ErrorCode::ConstraintViolation)) {
                 anyhow::anyhow!("同じ担当への相談が未完了です")
             } else { e })?;
+
         tx.commit()?;
 
         if created {
@@ -289,6 +304,7 @@ impl App {
         if should_poll(&outcome, "raw") {
             self.start_poll(ident);
         }
+
         Ok(())
     }
 
@@ -301,10 +317,13 @@ impl App {
         {
             return;
         }
+
         let app = self.clone();
         let ident = ident.to_owned();
+
         thread::spawn(move || {
             let _ = app.poll(&ident);
+
             app.polling.lock().expect("poll lock").remove(&ident);
         });
     }
@@ -326,6 +345,7 @@ impl App {
                 } else {
                     delivery::clean_receipt(&answer, ident)
                 };
+
                 store::answer(
                     &self.db()?,
                     ident,
@@ -334,12 +354,15 @@ impl App {
                     delivery::decision(&answer).as_deref(),
                 )?;
             }
+
             return Ok(true);
         }
         if status == "stopped" {
             store::stopped(&self.db()?, ident, turn, &answer)?;
+
             return Ok(true);
         }
+
         Ok(false)
     }
 
@@ -375,10 +398,12 @@ impl App {
                     {
                         if delivery::receipt_state(&response, ident) == "conflict" {
                             store::conflict(&mut self.db()?, ident, turn)?;
+
                             return Ok(());
                         }
                         if delivery::has_receipt(&response, ident) {
                             let response = delivery::clean_receipt(&response, ident);
+
                             store::answer_uncertain_turn(
                                 &mut self.db()?,
                                 ident,
@@ -386,6 +411,7 @@ impl App {
                                 &response,
                                 delivery::decision(&response).as_deref(),
                             )?;
+
                             return Ok(());
                         }
                     }
@@ -393,6 +419,7 @@ impl App {
                     delivery::find_receipt(worker, baseline, ident)
                 {
                     let response = delivery::clean_receipt(&response, ident);
+
                     store::answer_uncertain_turn(
                         &mut self.db()?,
                         ident,
@@ -400,6 +427,7 @@ impl App {
                         &response,
                         delivery::decision(&response).as_deref(),
                     )?;
+
                     return Ok(());
                 } else {
                     let prompt = delivery::prompt(ident, item, head, body, mode, pr, base);
@@ -411,6 +439,7 @@ impl App {
                 thread::sleep(Duration::from_secs(15));
                 continue;
             }
+
             let Some(turn) = turn else {
                 return Ok(());
             };
@@ -420,6 +449,7 @@ impl App {
             {
                 return Ok(());
             }
+
             thread::sleep(Duration::from_secs(if status == "pending" {
                 5
             } else {
@@ -430,6 +460,7 @@ impl App {
 
     fn question_action(&self, name: &str, data: &Value) -> Result<Value> {
         let key = text(&data["item"], 512)?;
+
         self.item(key)?;
         let worker = text(&data["worker"], 128)?;
         let turn = text(&data["turn"], 128)?;
@@ -458,17 +489,21 @@ impl App {
             }) {
                 bail!("下書きが不正です");
             }
+
             db.execute("UPDATE questions SET draft=? WHERE item=? AND worker=? AND turn=? AND id=? AND state='open' AND pending IS NULL",
                 params![draft.to_string(),key,worker,turn,qid])?;
+
             return Ok(json!({}));
         }
         if question["recipient"].as_str().unwrap_or("unknown") != "person" {
             bail!("回答先を確認してください");
         }
+
         let displayed = &data["displayed"];
         if !displayed.is_object() || displayed["worker"] != worker {
             bail!("担当が一致しません");
         }
+
         let state = self.state()?;
         let snapshot = state["items"]
             .as_array()
@@ -490,13 +525,16 @@ impl App {
             {
                 bail!("担当が変わりました");
             }
+
             let changed = db.execute("UPDATE questions SET state='completed',answer=? WHERE item=? AND worker=? AND turn=? AND id=? AND data=? AND state='open' AND pending IS NULL",
                 params![json!({"body":"対応した","hold":false}).to_string(),key,worker,turn,qid,raw])?;
             if changed == 0 {
                 bail!("確認事項は対応済みです");
             }
+
             return Ok(json!({}));
         }
+
         let (body, hold) = question_answer(data, &question)?;
         let request =
             json!({"item":key,"id":data["id"],"body":body,"mode":"相談","displayed":displayed});
@@ -533,6 +571,7 @@ impl App {
         {
             bail!("確認事項がありません");
         }
+
         let mut db = self.db()?;
         let tx = db.transaction()?;
         let raw: Option<String> = tx
@@ -562,12 +601,14 @@ impl App {
             {
                 bail!("確認事項が変わりました。更新してください");
             }
+
             if let Some(map) = dismissed.as_object_mut() {
                 map.remove(key);
             }
         }
         tx.execute("INSERT INTO settings(key,value) VALUES ('dismissedQuestions',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[dismissed.to_string()])?;
         tx.commit()?;
+
         Ok(json!({}))
     }
 
@@ -586,6 +627,7 @@ impl App {
         if name == "exclude" && !data["hideDone"].is_boolean() {
             bail!("完了項目の設定が不正");
         }
+
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if name == "team-selection" {
@@ -624,6 +666,7 @@ impl App {
             store::setting(&tx, "hideDone", &data["hideDone"])?;
         }
         tx.commit()?;
+
         Ok(json!({}))
     }
 
@@ -641,6 +684,7 @@ impl App {
         {
             bail!("相談対象を選択してください");
         }
+
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut targets = Vec::new();
@@ -661,6 +705,7 @@ impl App {
             {
                 bail!("除外中の項目は相談できません");
             }
+
             let raw: Option<String> = tx
                 .query_row(
                     "SELECT data FROM snapshots WHERE item=?",
@@ -672,9 +717,11 @@ impl App {
                 .map(|r| serde_json::from_str(&r))
                 .transpose()?
                 .unwrap_or(Value::Null);
+
             targets.push(json!({"key":key,"title":item["title"],"pr":value["pr"]}));
         }
         let (id, created) = store::team_reserve(&tx, ident, &self.thread, &json!(targets), body)?;
+
         tx.execute(
             "DELETE FROM drafts WHERE item='__team__' AND body=?",
             [body],
@@ -684,7 +731,9 @@ impl App {
             [&self.thread],
             |r| r.get(0),
         )?;
+
         tx.commit()?;
+
         Ok(json!({"id":id,"waiting":count,"reused":!created}))
     }
 
@@ -695,9 +744,11 @@ impl App {
         if !data.is_object() {
             bail!("入力が不正");
         }
+
         match name {
             "refresh" => {
                 self.refresh(false);
+
                 Ok(json!({}))
             }
             "draft" => {
@@ -710,6 +761,7 @@ impl App {
                 } else {
                     Some(text(&data["worker"], 512)?)
                 };
+
                 store::save_draft(
                     &mut self.db()?,
                     key,
@@ -717,6 +769,7 @@ impl App {
                     data["mode"].as_str().unwrap_or_default(),
                     worker,
                 )?;
+
                 Ok(json!({}))
             }
             "send" => self.send(data, None, false, false),
@@ -732,6 +785,7 @@ impl App {
                 if !changed {
                     bail!("状態が変わりました。更新してください");
                 }
+
                 Ok(json!({}))
             }
             "exclude" | "team-selection" => self.update_selection(name, data),
@@ -769,8 +823,11 @@ mod tests {
         let observation =
             json!({"worker":{"thread":"w","turnId":"t","status":"active","turn":"completed"}});
         let row = json!({"data":observation.to_string(),"error":null});
+
         assert!(reconciliation_target(&item, &row).is_none());
+
         let row = json!({"data":observation.to_string(),"error":"unavailable"});
+
         assert_eq!(
             reconciliation_target(&item, &row),
             Some(("w".into(), "t".into()))
@@ -784,6 +841,7 @@ mod tests {
             {"key":"manual:first","group":"A","title":"First","summary":"Summary"},
             {"key":"manual:second","group":"B","title":"Second","summary":"Summary"}
         ]});
+
         std::fs::write(&path, report.to_string())?;
         let app = crate::App::new(dir.path(), &path, "fixture", false)?;
         app.action(
@@ -791,12 +849,15 @@ mod tests {
             &json!({"item":"manual:first","body":"hello","mode":"質問"}),
         )?;
         app.action("exclude", &json!({"groups":["A"],"hideDone":true}))?;
+
         assert!(
             app.action("team-selection", &json!({"items":["manual:first"]}))
                 .is_err()
         );
+
         app.action("team-selection", &json!({"items":["manual:second"]}))?;
         let id = "123e4567-e89b-12d3-a456-426614174000";
+
         assert!(
             app.action(
                 "team",
@@ -804,16 +865,21 @@ mod tests {
             )
             .is_err()
         );
+
         let result = app.action(
             "team",
             &json!({"id":id,"body":"hello","items":["manual:second"]}),
         )?;
+
         assert_eq!(result["waiting"], 1);
+
         let duplicate = app.action(
             "team",
             &json!({"id":id,"body":"hello","items":["manual:second"]}),
         )?;
+
         assert_eq!(duplicate["reused"], true);
+
         Ok(())
     }
 }

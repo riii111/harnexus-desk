@@ -79,6 +79,7 @@ pub(crate) fn connect(path: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(10))?;
     initialize(&db)?;
+
     Ok(db)
 }
 
@@ -112,6 +113,7 @@ pub(crate) fn connect_common(path: &Path) -> Result<Connection> {
             question_id TEXT NOT NULL, read_revision TEXT NOT NULL,
             snapshot TEXT NOT NULL, body TEXT NOT NULL
         );")?;
+
     Ok(db)
 }
 
@@ -138,6 +140,7 @@ fn initialize(db: &Connection) -> Result<()> {
             db.execute_batch(alter)?;
         }
     }
+
     Ok(())
 }
 
@@ -159,6 +162,7 @@ pub(crate) fn save_draft(
     if !mode_valid(mode) {
         bail!("invalid mode");
     }
+
     let tx = db.transaction()?;
     tx.execute("INSERT INTO drafts VALUES (?, ?, ?) ON CONFLICT(item) DO UPDATE SET body=excluded.body, mode=excluded.mode", params![item, body, mode])?;
     if !body.is_empty()
@@ -170,6 +174,7 @@ pub(crate) fn save_draft(
         )?;
     }
     tx.commit()?;
+
     Ok(())
 }
 
@@ -215,6 +220,7 @@ pub(crate) fn reserve(
     if !matches!(wire_format, "legacy" | "raw") {
         bail!("invalid wire format");
     }
+
     let old = tx
         .query_row(
             "SELECT item,worker,head,body,mode,pr,base FROM consultations WHERE id=?",
@@ -245,6 +251,7 @@ pub(crate) fn reserve(
         {
             bail!("request ID already used");
         }
+
         return Ok(false);
     }
 
@@ -258,6 +265,7 @@ pub(crate) fn reserve(
             bail!("確認事項は送信中か、回答済みです");
         }
     }
+
     Ok(true)
 }
 
@@ -283,11 +291,13 @@ fn finish_delivery(db: &Connection, id: &str) -> Result<()> {
         } else {
             "completed"
         };
+
         db.execute(
             "UPDATE questions SET state=?,pending=NULL,draft='{}' WHERE pending=?",
             params![state, id],
         )?;
     }
+
     Ok(())
 }
 
@@ -302,6 +312,7 @@ pub(crate) fn delivery(
     {
         bail!("invalid delivery outcome");
     }
+
     let tx = db.transaction()?;
     let count = tx.execute(
         "UPDATE consultations SET state=?,turn=? WHERE id=? AND state='reserved'",
@@ -314,6 +325,7 @@ pub(crate) fn delivery(
         tx.execute("UPDATE questions SET pending=NULL WHERE pending=?", [id])?;
     }
     tx.commit()?;
+
     Ok(count > 0)
 }
 
@@ -327,6 +339,7 @@ pub(crate) fn answer(
     if text.trim().is_empty() {
         bail!("empty answer");
     }
+
     Ok(db.execute("UPDATE consultations SET state='unread',answer=?,decision=? WHERE id=? AND turn=? AND state='sent'", params![text,decision,id,turn])? > 0)
 }
 
@@ -347,6 +360,7 @@ pub(crate) fn reconciled(db: &mut Connection, id: &str, turn: &str) -> Result<bo
         finish_delivery(&tx, id)?;
     }
     tx.commit()?;
+
     Ok(count > 0)
 }
 
@@ -360,12 +374,14 @@ pub(crate) fn answer_uncertain_turn(
     if text.trim().is_empty() {
         bail!("empty answer");
     }
+
     let tx = db.transaction()?;
     let count = tx.execute("UPDATE consultations SET state='unread',answer=?,decision=?,turn=? WHERE id=? AND (turn IS NULL OR turn=?) AND state='unknown'", params![text,decision,turn,id,turn])?;
     if count > 0 {
         finish_delivery(&tx, id)?;
     }
     tx.commit()?;
+
     Ok(count > 0)
 }
 
@@ -376,6 +392,7 @@ pub(crate) fn conflict(db: &mut Connection, id: &str, turn: &str) -> Result<bool
         tx.execute("INSERT OR IGNORE INTO drafts(item,body,mode) SELECT item,body,mode FROM consultations WHERE id=?", [id])?;
     }
     tx.commit()?;
+
     Ok(count > 0)
 }
 
@@ -385,6 +402,7 @@ pub(crate) fn mark(db: &Connection, id: &str, state: &str) -> Result<bool> {
         "closed" => ["unread", "read"],
         _ => bail!("invalid transition"),
     };
+
     Ok(db.execute(
         "UPDATE consultations SET state=? WHERE id=? AND state IN (?,?)",
         params![state, id, from[0], from[1]],
@@ -416,6 +434,7 @@ pub(crate) fn save_snapshot(
             {
                 continue;
             }
+
             tx.execute(
                 "INSERT OR IGNORE INTO questions(item,worker,turn,id,data) VALUES (?,?,?,?,?)",
                 params![item, thread, turn, id, question.to_string()],
@@ -424,11 +443,13 @@ pub(crate) fn save_snapshot(
     }
     tx.execute("INSERT INTO snapshots VALUES (?,?,?,NULL) ON CONFLICT(item) DO UPDATE SET data=excluded.data,checked=excluded.checked,error=NULL",
         params![item,data.to_string(),checked])?;
+
     Ok(())
 }
 
 pub(crate) fn snapshot_error(db: &Connection, item: &str, reason: &str) -> Result<()> {
     db.execute("INSERT INTO snapshots VALUES (?, '{}', '', ?) ON CONFLICT(item) DO UPDATE SET error=excluded.error", params![item,reason])?;
+
     Ok(())
 }
 
@@ -437,6 +458,7 @@ pub(crate) fn setting(db: &Connection, key: &str, value: &Value) -> Result<()> {
         "INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         params![key, value.to_string()],
     )?;
+
     Ok(())
 }
 
@@ -451,6 +473,7 @@ pub(crate) fn team_reserve(
     if id.is_empty() || thread.is_empty() || array.is_empty() || body.trim().is_empty() {
         bail!("missing team consultation");
     }
+
     let mut keys = array
         .iter()
         .map(|t| t["key"].as_str().context("missing target key"))
@@ -481,17 +504,21 @@ pub(crate) fn team_reserve(
         if (ot.as_str(), ok.as_str(), ob.as_str()) != (thread, keys.as_str(), body) {
             bail!("request ID already used");
         }
+
         return Ok((id.to_owned(), false));
     }
+
     let existing: Option<String> = tx.query_row("SELECT id FROM team_requests WHERE report_thread=? AND body=? AND target_keys=? AND state='waiting'",
         params![thread,body,keys], |r| r.get(0)).optional()?;
     if let Some(existing) = existing {
         return Ok((existing, false));
     }
+
     tx.execute(
         "INSERT INTO team_requests VALUES (?,?,?,?,'waiting',NULL,?,?)",
         params![id, thread, targets.to_string(), body, now()?, keys],
     )?;
+
     Ok((id.to_owned(), true))
 }
 
@@ -499,6 +526,7 @@ pub(crate) fn team_reply(db: &Connection, id: &str, thread: &str, answer: &str) 
     if answer.trim().is_empty() {
         bail!("empty answer");
     }
+
     Ok(db.execute("UPDATE team_requests SET state='unread',answer=? WHERE id=? AND report_thread=? AND state='waiting'", params![answer,id,thread])? > 0)
 }
 
@@ -508,6 +536,7 @@ pub(crate) fn team_mark(db: &Connection, id: &str, state: &str) -> Result<bool> 
         "closed" => "read",
         _ => bail!("invalid transition"),
     };
+
     Ok(db.execute(
         "UPDATE team_requests SET state=? WHERE id=? AND state=?",
         params![state, id, from],
@@ -543,13 +572,16 @@ mod tests {
                 ))
             },
         )?;
+
         assert_eq!(row, ("unknown".into(), "turn".into(), "legacy".into()));
+
         Ok(())
     }
 
     fn database() -> Result<Connection> {
         let db = Connection::open_in_memory()?;
         db.execute_batch(SCHEMA)?;
+
         Ok(db)
     }
 
@@ -572,14 +604,18 @@ mod tests {
                 wire_format: "legacy",
             },
         )?;
+
         tx.commit()?;
+
         Ok(created)
     }
 
     #[test]
     fn restart_and_unrelated_answers() -> Result<()> {
         let mut db = database()?;
+
         save_draft(&mut db, "A", "question", "質問", None)?;
+
         assert!(reserve_test(&mut db, "1", "A", "worker A")?);
         assert!(reserve_test(&mut db, "2", "B", "worker B")?);
         assert!(delivery(&mut db, "1", "sent", Some("turn A"))?);
@@ -594,18 +630,24 @@ mod tests {
         assert!(!mark(&db, "1", "read")?);
         assert!(mark(&db, "2", "read")?);
         assert!(mark(&db, "2", "closed")?);
+
         Ok(())
     }
 
     #[test]
     fn unknown_blocks_resend_and_preserves_draft() -> Result<()> {
         let mut db = database()?;
+
         save_draft(&mut db, "A", "question", "質問", None)?;
         reserve_test(&mut db, "1", "A", "worker")?;
         delivery(&mut db, "1", "unknown", None)?;
+
         assert!(reserve_test(&mut db, "2", "A", "worker").is_err());
+
         let body: String = db.query_row("SELECT body FROM drafts", [], |r| r.get(0))?;
+
         assert_eq!(body, "question");
+
         Ok(())
     }
 
@@ -614,6 +656,7 @@ mod tests {
         for route in ["sent", "reconciled", "answer"] {
             for recipient in [None, Some("first"), Some("second")] {
                 let mut db = database()?;
+
                 reserve_test(&mut db, "1", "A", "first")?;
                 save_draft(&mut db, "A", "question", "質問", recipient)?;
                 if route == "sent" {
@@ -628,9 +671,11 @@ mod tests {
                 }
                 let remains: bool =
                     db.query_row("SELECT EXISTS(SELECT 1 FROM drafts)", [], |r| r.get(0))?;
+
                 assert_eq!(remains, recipient == Some("second"));
             }
         }
+
         Ok(())
     }
 }

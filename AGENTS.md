@@ -14,6 +14,7 @@ direnv を使う場合は初回に `direnv allow` を実行する。
 ```sh
 lefthook install
 cargo fmt --check
+git ls-files -z '*.rs' | xargs -0 cargo run --locked --quiet --example spacing -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --locked

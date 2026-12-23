@@ -38,6 +38,7 @@ fn changes(old: &Value, new: &Value) -> Vec<&'static str> {
     {
         labels.push("新しい回答");
     }
+
     labels
 }
 
@@ -62,6 +63,7 @@ impl App {
             let reset = app
                 .db()
                 .and_then(|db| store::setting(&db, "refreshing", &json!(false)));
+
             app.refreshing.store(false, Ordering::Release);
             if let Err(error) = result.and(reset) {
                 let _ = writeln!(std::io::stderr(), "朝報を更新できません: {error}");
@@ -99,6 +101,7 @@ impl App {
                                 )?,
                             }
                         }
+
                         Ok(results)
                     })
                 })
@@ -117,6 +120,7 @@ impl App {
                     }
                 }
             }
+
             Ok(())
         })?;
 
@@ -151,10 +155,12 @@ impl App {
             if read_assessments(&tx)? != assessments {
                 continue;
             }
+
             store::save_snapshot(&tx, key, &new, string(&new, "checked")?)?;
             tx.commit()?;
             break new;
         };
+
         Ok((
             old["pr"]["state"].is_string()
                 && old["pr"]["state"] != "MERGED"
@@ -180,6 +186,7 @@ impl App {
             if !items.iter().any(|i| i["key"] == key) {
                 continue;
             }
+
             let obs: Value = serde_json::from_str(string(&row, "data")?)?;
             if let Some(url) = obs["prUrl"].as_str() {
                 urls.insert(key.to_owned(), url.to_owned());
@@ -188,6 +195,7 @@ impl App {
                 } else {
                     Value::Null
                 };
+
                 snapshots.insert(url.to_ascii_lowercase(), snapshot);
             }
         }
@@ -211,6 +219,7 @@ fn graph_entries(report: &Value, items: &[Value], urls: &HashMap<String, String>
                 if let Some(stage) = entry.get("stage") {
                     value["stage"] = stage.clone();
                 }
+
                 value
             })
             .collect();
@@ -273,6 +282,7 @@ fn update_entry(
         entry["snapshot"] = snapshot;
         entry["title"] = info["title"].clone();
         entry["branches"] = info;
+
         return Ok(());
     } else {
         entry["error"] = json!("PRの現在の対象版を確認できません");
@@ -289,6 +299,7 @@ fn update_entry(
             entry["titleStale"] = json!(true);
         }
     }
+
     Ok(())
 }
 
@@ -301,19 +312,27 @@ mod tests {
         let report = json!({"prGraph":[{"url":"one","dependsOn":["two"],"snapshot":{"state":"MERGED"},"title":"untrusted"}]});
 
         let mut entries = graph_entries(&report, &[], &HashMap::new());
+
         assert_eq!(entries[0], json!({"url":"one","dependsOn":["two"]}));
+
         let live = HashMap::from([("one".to_owned(), json!({"state":"OPEN"}))]);
+
         update_entry(&mut entries[0], &live, &[], |_, _| {
             anyhow::bail!("head changed")
         })?;
+
         assert!(entries[0].get("snapshot").is_none());
+
         let prior = json!({"url":"one","snapshot":{"state":"MERGED"},"title":"previous"});
         let unavailable = HashMap::from([("one".to_owned(), Value::Null)]);
+
         update_entry(&mut entries[0], &unavailable, &[prior], |_, _| {
             panic!("no snapshot")
         })?;
+
         assert_eq!(entries[0]["title"], "previous");
         assert_eq!(entries[0]["stale"], true);
+
         Ok(())
     }
 
@@ -332,6 +351,7 @@ mod tests {
             ("d".into(), "three".into()),
         ]);
         let entries = graph_entries(&json!({}), &items, &urls);
+
         assert_eq!(entries.len(), 3);
         assert_eq!(entries[0]["dependsOn"], json!(["two", "three"]));
     }

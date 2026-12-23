@@ -28,6 +28,7 @@ fn contents(data: &Value) -> Option<Value> {
     if data["outcome"] != "done" || data["result"]["isError"] == true {
         return None;
     }
+
     data["result"]["content"]
         .as_array()?
         .iter()
@@ -35,6 +36,7 @@ fn contents(data: &Value) -> Option<Value> {
             if block["type"] != "text" {
                 return None;
             }
+
             let value: Value = serde_json::from_str(block["text"].as_str()?).ok()?;
             value.is_object().then_some(value)
         })
@@ -69,6 +71,7 @@ fn send_result(response: &Value, worker: &str) -> (String, Option<String>) {
     {
         return ("sent".into(), Some(turn.into()));
     }
+
     ("unknown".into(), None)
 }
 
@@ -106,6 +109,7 @@ pub(crate) fn prompt(
 
     result.push_str("\n最後に次の1行をそのまま添えてください。\n朝報の依頼番号: ");
     result.push_str(ident);
+
     result
 }
 
@@ -135,6 +139,7 @@ pub(crate) fn question_state(text: &str) -> (bool, Option<String>, Option<String
     if kind == Some("なし") || body.is_none() {
         return (false, None, None);
     }
+
     let kind = match kind {
         Some("判断") => Some("decision".into()),
         Some("操作") => Some("action".into()),
@@ -158,6 +163,7 @@ pub(crate) fn receipt_state(text: &str, ident: &str) -> &'static str {
     if count == 0 {
         return "absent";
     }
+
     if count == 1
         && lines
             .last()
@@ -177,6 +183,7 @@ pub(crate) fn clean_receipt(text: &str, ident: &str) -> String {
     if !has_receipt(text, ident) {
         return text.into();
     }
+
     let lines: Vec<_> = text.trim_end().lines().collect();
 
     let cleaned = lines[..lines.len() - 1].join("\n");
@@ -219,6 +226,7 @@ pub(crate) fn older_items(worker: &str, turn_id: &str, cursor: &str) -> Result<V
     {
         bail!("会話の項目を取得できません");
     }
+
     Ok(value)
 }
 
@@ -277,12 +285,14 @@ pub(crate) fn find_delivery(
                 boundary = true;
                 break;
             }
+
             let mut page = turn.clone();
             let mut item_seen = HashSet::new();
             loop {
                 if !valid_items(&page) {
                     bail!("会話の項目を取得できません");
                 }
+
                 if let Some(items) = page["items"].as_array() {
                     for item in items {
                         if item["type"] == "userMessage"
@@ -309,6 +319,7 @@ pub(crate) fn find_delivery(
                 if item_seen.len() >= 50 || !item_seen.insert(next.clone()) {
                     bail!("会話の項目を取得できません");
                 }
+
                 page = older_items(worker, id, &next)?;
             }
         }
@@ -319,6 +330,7 @@ pub(crate) fn find_delivery(
                 None
             });
         }
+
         cursor = next_page(&value)?;
         let Some(next) = cursor.as_ref() else {
             return Ok(if boundary && matches.len() == 1 {
@@ -355,6 +367,7 @@ pub(crate) fn find_receipt(
                     if !valid_items(&page) {
                         return None;
                     }
+
                     if let Some(items) = page["items"].as_array() {
                         for item in items {
                             if item["type"] == "agentMessage"
@@ -376,6 +389,7 @@ pub(crate) fn find_receipt(
                     if item_seen.len() >= 50 || !item_seen.insert(next.clone()) {
                         return None;
                     }
+
                     page = older_items(worker, id, &next).ok()?;
                 }
             }
@@ -391,6 +405,7 @@ pub(crate) fn find_receipt(
                 None
             };
         }
+
         cursor = next_page(&value).ok()?;
         let Some(next) = cursor.as_ref() else {
             return if boundary && matches.len() == 1 {
@@ -403,6 +418,7 @@ pub(crate) fn find_receipt(
             return None;
         }
     }
+
     None
 }
 
@@ -424,6 +440,7 @@ pub(crate) fn observe_turn(worker: &str, turn_id: &str) -> (String, Option<Strin
             if turn["id"] != turn_id {
                 continue;
             }
+
             match turn["status"].as_str() {
                 Some("failed" | "interrupted" | "cancelled") => {
                     return (
@@ -452,6 +469,7 @@ pub(crate) fn observe_turn(worker: &str, turn_id: &str) -> (String, Option<Strin
                 {
                     return ("answered".into(), Some(text.to_owned()));
                 }
+
                 let Some(next) = page["nextItemCursor"]
                     .as_str()
                     .filter(|s| !s.is_empty())
@@ -462,6 +480,7 @@ pub(crate) fn observe_turn(worker: &str, turn_id: &str) -> (String, Option<Strin
                 if item_seen.len() >= 50 || !item_seen.insert(next.clone()) {
                     return unavailable();
                 }
+
                 let Ok(older) = older_items(worker, turn_id, &next) else {
                     return unavailable();
                 };
@@ -519,6 +538,7 @@ mod tests {
             decision_data("朝報の確認事項: 一つ目\n朝報の確認事項（操作）: 二つ目"),
             (None, None)
         );
+
         for text in [
             "朝報の依頼番号: other\n朝報の依頼番号: id",
             "answer\n朝報の依頼番号:",
@@ -526,6 +546,7 @@ mod tests {
         ] {
             assert_eq!(receipt_state(text, "id"), "conflict");
         }
+
         assert_eq!(clean_receipt("answer\n朝報の依頼番号: id", "id"), "answer");
     }
 
@@ -557,7 +578,9 @@ mod tests {
             {"id":"other","status":"completed","items":[{"type":"agentMessage","phase":"final_answer","text":"wrong"}]},
             {"id":"t","status":"completed","items":[{"type":"agentMessage","phase":"final_answer","text":"answer"}]}
         ]}));
+
         responses(vec![value.clone(), value]);
+
         assert_eq!(
             observe_turn("worker", "t"),
             ("answered".into(), Some("answer".into()))
@@ -566,9 +589,11 @@ mod tests {
             observe_turn("worker", "missing"),
             ("unavailable".into(), None)
         );
+
         responses(vec![response(
             &json!({"thread":{"id":"worker"},"turns":[{"id":"t","status":"inProgress"}]}),
         )]);
+
         assert_eq!(observe_turn("worker", "t"), ("pending".into(), None));
     }
 
@@ -578,7 +603,9 @@ mod tests {
         let value = response(
             &json!({"thread":{"id":"worker"},"turns":[user("new"),user("previous")],"page":{"hasMore":false}}),
         );
+
         responses(vec![value.clone(), value.clone(), value]);
+
         assert_eq!(
             find_delivery("worker", Some("previous"), "request").expect("delivery lookup"),
             Some("new".into())
@@ -588,9 +615,11 @@ mod tests {
             find_delivery("worker", Some("missing"), "request").expect("delivery lookup"),
             None
         );
+
         responses(vec![response(
             &json!({"thread":{"id":"worker"},"turns":[user("new"),user("duplicate"),user("previous")]}),
         )]);
+
         assert_eq!(
             find_delivery("worker", Some("previous"), "request").expect("delivery lookup"),
             None
@@ -605,31 +634,40 @@ mod tests {
         let older = response(
             &json!({"threadId":"worker","turnId":"t","items":[{"type":"agentMessage","phase":"final_answer","text":"answer"}],"nextItemCursor":null}),
         );
+
         responses(vec![first.clone(), older]);
+
         assert_eq!(
             observe_turn("worker", "t"),
             ("answered".into(), Some("answer".into()))
         );
+
         responses(vec![
             first,
             response(&json!({"threadId":"worker","turnId":"other","items":[]})),
         ]);
+
         assert_eq!(observe_turn("worker", "t"), ("unavailable".into(), None));
+
         let first = response(
             &json!({"thread":{"id":"worker"},"turns":[{"id":"t","items":[],"nextItemCursor":"older"},{"id":"previous","items":[]}],"page":{"hasMore":false}}),
         );
         let older = response(
             &json!({"threadId":"worker","turnId":"t","items":[{"type":"userMessage","content":[{"type":"text","text":"request"}]}]}),
         );
+
         responses(vec![first.clone(), older]);
+
         assert_eq!(
             find_delivery("worker", Some("previous"), "request").expect("delivery lookup"),
             Some("t".into())
         );
+
         responses(vec![
             first,
             response(&json!({"threadId":"worker","turnId":"other","items":[]})),
         ]);
+
         assert!(find_delivery("worker", Some("previous"), "request").is_err());
     }
 
@@ -640,15 +678,19 @@ mod tests {
         let value = response(
             &json!({"thread":{"id":"worker"},"turns":[turn("new"),{"id":"before","status":"completed","items":[]},turn("old")],"page":{"hasMore":false}}),
         );
+
         responses(vec![value.clone(), value]);
+
         assert_eq!(
             find_receipt("worker", Some("before"), "unique"),
             Some(("new".into(), answer.into()))
         );
         assert_eq!(find_receipt("worker", Some("missing"), "unique"), None);
+
         responses(vec![response(
             &json!({"thread":{"id":"worker"},"turns":[turn("new"),turn("duplicate"),{"id":"before","status":"completed","items":[]}]}),
         )]);
+
         assert_eq!(find_receipt("worker", Some("before"), "unique"), None);
     }
 }

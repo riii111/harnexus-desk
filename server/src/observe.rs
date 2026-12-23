@@ -30,12 +30,14 @@ pub(crate) fn validate_report(report: &Value) -> Result<()> {
     if !nonempty(&report["reportThread"]) {
         bail!("報告スレッドが不明");
     }
+
     let mut seen = HashSet::new();
     for item in items {
         let key = item["key"].as_str().context("項目の識別子が不正か重複")?;
         if !KEY.is_match(key) || !seen.insert(key) {
             bail!("項目の識別子が不正か重複");
         }
+
         for field in ["group", "title", "summary"] {
             if !nonempty(&item[field]) {
                 bail!("報告の必須項目が空");
@@ -99,6 +101,7 @@ pub(crate) fn validate_report(report: &Value) -> Result<()> {
             {
                 bail!("PRの依存先が不正");
             }
+
             let stage = &entry["stage"];
             if !stage.is_null()
                 && (!stage.is_object()
@@ -109,6 +112,7 @@ pub(crate) fn validate_report(report: &Value) -> Result<()> {
             }
         }
     }
+
     Ok(())
 }
 
@@ -127,6 +131,7 @@ pub(crate) fn item_file(desk: &Path, key: &str) -> Result<PathBuf> {
             }
         })
         .collect();
+
     Ok(desk.join("items").join(format!("{name}.yaml")))
 }
 
@@ -147,6 +152,7 @@ pub(crate) fn ledger(desk: &Path, key: &str) -> Result<(Value, PathBuf)> {
     {
         bail!("台帳のPR URLが不正");
     }
+
     Ok((data, path))
 }
 
@@ -165,6 +171,7 @@ pub(crate) fn task_matches(key: &str, task: &Value, refs: &Value) -> bool {
                 })
             });
     }
+
     false
 }
 
@@ -200,13 +207,16 @@ fn continuation_scope(worker: &str, turn: &Value) -> Option<Value> {
             let body = messages.join("\n");
             let targets: Vec<_> = TARGET.captures_iter(&body).collect();
             let kinds: Vec<_> = KIND.captures_iter(&body).collect();
+
             return (targets.len() == 1 && kinds.len() == 1)
                 .then(|| json!({"target": &targets[0][1], "kind": &kinds[0][1]}));
         }
+
         let cursor = page["nextItemCursor"].as_str()?;
         if cursor.is_empty() || !seen.insert(cursor.to_owned()) {
             return None;
         }
+
         page = delivery::older_items(worker, ident?, cursor).ok()?;
     }
 }
@@ -233,12 +243,14 @@ fn latest_message(worker: &str, turn: &Value) -> Result<Option<String>> {
         }) {
             return Ok(Some(message));
         }
+
         let Some(cursor) = page["nextItemCursor"].as_str().filter(|s| !s.is_empty()) else {
             return Ok(None);
         };
         if !seen.insert(cursor.to_owned()) {
             bail!("担当の報告を確認できない");
         }
+
         page = delivery::older_items(
             worker,
             turn["id"].as_str().context("担当の報告を確認できない")?,
@@ -274,6 +286,7 @@ pub(crate) fn owner(desk: &Path, key: &str, entry: &Value, path: &Path) -> Resul
     {
         bail!("起動依頼のIssueが一致しない");
     }
+
     let state: Value = serde_json::from_str(&crate::command(
         "harnexus-crew",
         &[
@@ -292,6 +305,7 @@ pub(crate) fn owner(desk: &Path, key: &str, entry: &Value, path: &Path) -> Resul
     {
         bail!("担当の起動記録を照合できない");
     }
+
     worker_snapshot(worker, entry, &request_data, &state)
 }
 
@@ -314,6 +328,7 @@ fn worker_snapshot(
     if !thread["status"].is_object() {
         bail!("担当の状態を確認できない");
     }
+
     result["title"] = if nonempty(&thread["title"]) {
         thread["title"].clone()
     } else {
@@ -330,6 +345,7 @@ fn worker_snapshot(
         if !turn.is_object() {
             bail!("担当のターンを確認できない");
         }
+
         result["turn"] = turn
             .get("status")
             .cloned()
@@ -377,6 +393,7 @@ fn worker_snapshot(
             }
         }
     }
+
     Ok(result)
 }
 
@@ -396,6 +413,7 @@ pub(crate) fn completion_scope(
     if kind != "implementation" || !matches!(target, "implementation" | "draft_pr") {
         return None;
     }
+
     let launch_kind = worker
         .get("launchKind")
         .and_then(Value::as_str)
@@ -407,6 +425,7 @@ pub(crate) fn completion_scope(
     if launch_kind == kind && launch_target == Some(target) && worker["hasContinuation"] != true {
         return Some(target.to_owned());
     }
+
     let scope = &worker["turnScope"];
     if scope["kind"] == kind && scope["target"] == target {
         return Some(target.to_owned());
@@ -418,6 +437,7 @@ pub(crate) fn completion_scope(
     {
         return Some(target.to_owned());
     }
+
     None
 }
 
@@ -448,6 +468,7 @@ fn checkout(entry: &Value, key: &str, cwd: &str) -> Option<PathBuf> {
     if !path.starts_with(&root) || path == root || !path.join(".git").is_file() {
         return None;
     }
+
     let repo = entry["implementation_repo"].as_str().or_else(|| {
         key.strip_prefix("gh:")
             .and_then(|s| s.split_once('#'))
@@ -456,6 +477,7 @@ fn checkout(entry: &Value, key: &str, cwd: &str) -> Option<PathBuf> {
     if !REPO.is_match(repo) {
         return None;
     }
+
     let origin = git(&path, &["remote", "get-url", "origin"])?;
     let allowed = [
         format!("https://github.com/{repo}"),
@@ -470,6 +492,7 @@ fn checkout(entry: &Value, key: &str, cwd: &str) -> Option<PathBuf> {
     {
         return None;
     }
+
     Some(path)
 }
 
@@ -481,6 +504,7 @@ pub(crate) fn local_target(entry: &Value, key: &str, worker: &Value) -> Option<V
     {
         return None;
     }
+
     Some(json!({"url":null,"head":head}))
 }
 
@@ -499,6 +523,7 @@ pub(crate) fn completion_evidence(
     {
         return None;
     }
+
     let cwd = worker["cwd"].as_str()?;
     let commit = commit.as_str().filter(|s| SHA.is_match(s))?;
     let created = worker["createdAt"].as_f64()?;
@@ -511,10 +536,12 @@ pub(crate) fn completion_evidence(
     {
         return None;
     }
+
     let branch = git(&["branch", "--show-current"])?;
     if branch.is_empty() {
         return None;
     }
+
     let log = git(&[
         "reflog",
         "show",
@@ -530,6 +557,7 @@ pub(crate) fn completion_evidence(
     if rows.is_empty() || rows.iter().any(|r| r.len() != 3) {
         return None;
     }
+
     let time = |s: &str| {
         s.strip_prefix("HEAD@{")?
             .strip_suffix('}')?
@@ -544,6 +572,7 @@ pub(crate) fn completion_evidence(
     {
         return None;
     }
+
     let switches: Vec<_> = rows
         .iter()
         .skip(1)
@@ -555,6 +584,7 @@ pub(crate) fn completion_evidence(
     {
         return None;
     }
+
     let row = rows
         .iter()
         .skip(1)
@@ -563,7 +593,9 @@ pub(crate) fn completion_evidence(
     if at < started - 1.0 || at > finished + 1.0 {
         return None;
     }
+
     git(&["merge-base", "--is-ancestor", base, commit])?;
+
     Some(
         json!({"checkout":path,"commit":commit,"base":base,"source":"worktree-reflog","worker":worker["thread"],"turn":worker["turnId"],"turnStartedAt":started,"reportAt":finished,"continuationCount":worker.get("continuationCount").cloned().unwrap_or_else(|| json!(0))}),
     )
@@ -599,6 +631,7 @@ pub(crate) fn valid_questions(questions: &Value) -> bool {
         {
             return false;
         }
+
         let options = match q.get("options") {
             None => &[][..],
             Some(v) => match v.as_array() {
@@ -609,6 +642,7 @@ pub(crate) fn valid_questions(questions: &Value) -> bool {
         if options.len() > 20 || (q["kind"] == "action" && !options.is_empty()) {
             return false;
         }
+
         let mut labels = HashSet::new();
         for opt in options {
             let Some(label) = opt["text"].as_str() else {
@@ -659,6 +693,7 @@ pub(crate) fn result_record(report: &str) -> Option<Value> {
     if !value["question"].is_null() && !nonempty(&value["question"]) {
         return None;
     }
+
     let scope = &value["scope"];
     if !scope.is_null()
         && (!one_of(&scope["kind"], &["research", "implementation"])
@@ -674,6 +709,7 @@ pub(crate) fn result_record(report: &str) -> Option<Value> {
     if value.get("questions").is_some_and(|q| !valid_questions(q)) {
         return None;
     }
+
     let tests = &value["tests"];
     if !tests.is_null()
         && (!one_of(&tests["status"], &["passed", "failed", "not_run"])
@@ -684,6 +720,7 @@ pub(crate) fn result_record(report: &str) -> Option<Value> {
     if value["outcome"] == "stopped" && !nonempty(&value["reason"]) {
         return None;
     }
+
     Some(value)
 }
 
@@ -704,6 +741,7 @@ pub(crate) fn assess(
     {
         return None;
     }
+
     let question = || -> Value {
         if record.get("question").is_some() {
             json!({"question":record["question"],"questionKind":record["questionKind"]})
@@ -717,6 +755,7 @@ pub(crate) fn assess(
                 out.insert(k.clone(), v.clone());
             }
         }
+
         result
     };
     if nonempty(&entry["pr"]) && record["outcome"] != "stopped" {
@@ -732,6 +771,7 @@ pub(crate) fn assess(
             json!({"completion":"stopped","completionReason":record["reason"]}),
         ));
     }
+
     let commit = &record["commit"];
     let mut proof = completion_evidence(entry, key, worker, commit);
     let prior_turn = &worker["previousTurn"];
@@ -777,6 +817,7 @@ pub(crate) fn assess(
             json!({"completion":"unknown","completionReason":"コミット済み・テスト結果の根拠を確認できません","evidence":proof}),
         ));
     }
+
     Some(merge(
         json!({"completion":"verified","completionReason":format!("コミット確認済み {}", &proof["commit"].as_str().unwrap_or_default()[..12]),"evidence":proof,"testEvidence":record["tests"]["evidence"]}),
     ))
@@ -790,10 +831,15 @@ mod tests {
     fn rejects_invalid_and_duplicate_keys_and_dependencies() {
         let item = json!({"key":"gh:org/repo#1","group":"g","title":"t","summary":"s"});
         let mut report = json!({"reportThread":"thread","items":[item]});
+
         assert!(validate_report(&report).is_ok());
+
         report["items"][0]["dependencies"] = json!(["gh:org/repo#1"]);
+
         assert!(validate_report(&report).is_err());
+
         report["items"] = json!([item, item]);
+
         assert!(validate_report(&report).is_err());
         assert!(item_file(Path::new("/tmp"), "../escape").is_err());
     }
@@ -816,6 +862,7 @@ mod tests {
     #[test]
     fn questions_require_unique_ids_and_decision_notification() {
         let q = json!({"id":"a","kind":"decision","text":"choose","notify":true});
+
         assert!(valid_questions(&json!([q])));
         assert!(!valid_questions(&json!([q, q])));
         assert!(!valid_questions(
@@ -827,8 +874,11 @@ mod tests {
     fn incomplete_worker_and_unverified_commit_stay_unknown() {
         let entry = json!({});
         let record = json!({"outcome":"completed","commit":"a".repeat(40),"tests":{"status":"passed","evidence":"test"}});
+
         assert!(assess(&entry, "manual:a", &json!({}), &record, None).is_none());
+
         let worker = json!({"turn":"completed","turnId":"turn","status":"idle"});
+
         assert_eq!(
             assess(&entry, "manual:a", &worker, &record, None).expect("result")["completion"],
             "unknown"
@@ -845,14 +895,19 @@ mod scope_tests {
         let entry = json!({"kind":"implementation","completion_target":"draft_pr"});
         let worker =
             json!({"launchKind":"implementation","launchTarget":"draft_pr","hasContinuation":true});
+
         assert!(completion_scope(&entry, &worker, None).is_none());
+
         let manual =
             json!({"scope":{"kind":"implementation","target":"draft_pr","evidence":"確認済み"}});
+
         assert_eq!(
             completion_scope(&entry, &worker, Some(&manual)).as_deref(),
             Some("draft_pr")
         );
+
         let wrong = json!({"scope":{"kind":"implementation","target":"implementation","evidence":"確認済み"}});
+
         assert!(completion_scope(&entry, &worker, Some(&wrong)).is_none());
     }
 
@@ -862,10 +917,15 @@ mod scope_tests {
             {"url":"https://github.com/a/b/pull/1"},
             {"url":"https://github.com/a/b/pull/1"}
         ]});
+
         assert!(validate_report(&report).is_err());
+
         report["prGraph"].as_array_mut().expect("graph").pop();
+
         assert!(validate_report(&report).is_ok());
+
         let q = json!({"id":"a","kind":"action","text":"do","notify":true,"options":[{"text":"choice"}]});
+
         assert!(!valid_questions(&json!([q])));
     }
 }

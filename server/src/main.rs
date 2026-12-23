@@ -66,6 +66,7 @@ fn command(program: &str, args: &[&str], stdin: Option<&str>, timeout_secs: u64)
 
             let output = child.wait_with_output().await?;
             ensure!(output.status.success(), "{program} failed");
+
             Ok(String::from_utf8(output.stdout)?)
         })
         .await?
@@ -74,7 +75,9 @@ fn command(program: &str, args: &[&str], stdin: Option<&str>, timeout_secs: u64)
 
 fn report_at(path: &Path) -> Result<Value> {
     let report = serde_json::from_slice(&fs::read(path)?)?;
+
     observe::validate_report(&report)?;
+
     Ok(report)
 }
 
@@ -88,6 +91,7 @@ fn report_thread(report: &Value) -> Result<String> {
             && env::var("CODEX_THREAD_ID").as_deref() == Ok(thread),
         "この報告スレッドと一致しません"
     );
+
     Ok(thread.to_owned())
 }
 
@@ -112,6 +116,7 @@ fn rows(db: &Connection, sql: &str, params: impl Params) -> Result<Vec<Value>> {
         }
         values.push(data);
     }
+
     Ok(values)
 }
 
@@ -150,6 +155,7 @@ impl App {
                 [],
             )?)?;
         }
+
         Ok(app)
     }
 
@@ -163,11 +169,13 @@ impl App {
             report["reportThread"] == self.thread,
             "報告スレッドが変わりました"
         );
+
         Ok(report)
     }
 
     fn item(&self, key: &str) -> Result<Value> {
         let mut report = self.report()?;
+
         Ok(report["items"]
             .as_array_mut()
             .context("items")?
@@ -183,6 +191,7 @@ impl App {
                 self.start_poll(string(row, "id")?);
             }
         }
+
         Ok(())
     }
 
@@ -199,6 +208,7 @@ impl App {
             [],
         )? {
             let key = row["item"].take();
+
             row.as_object_mut().context("draft")?.remove("item");
             drafts[key.as_str().context("item")?] = row;
         }
@@ -238,6 +248,7 @@ impl App {
             "SELECT * FROM reconciliation WHERE state NOT IN ('resolved','superseded_unknown')",
             [],
         )?;
+
         tx.commit()?;
         self.poll_pending(&consultations)?;
         let recorded =
@@ -280,6 +291,7 @@ impl App {
         result["questions"] = questions.into();
         result["team"] = team.into();
         result["refreshing"] = self.refreshing.load(Ordering::Acquire).into();
+
         Ok(result)
     }
 }

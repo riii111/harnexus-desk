@@ -15,6 +15,7 @@ async fn crew(operation: &str, input: &Value) -> Result<Value> {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()?;
+
         child
             .stdin
             .take()
@@ -24,6 +25,7 @@ async fn crew(operation: &str, input: &Value) -> Result<Value> {
         let output = child.wait_with_output().await?;
         ensure!(output.status.success(), "Crew response unavailable");
         ensure!(output.stdout.len() <= 1_000_000, "Crew response too large");
+
         Ok(serde_json::from_slice(&output.stdout)?)
     })
     .await?
@@ -59,6 +61,7 @@ pub(crate) fn response_kind<'a>(
             {
                 return None;
             }
+
             Some(("answer", id))
         }
         "consultation"
@@ -82,6 +85,7 @@ pub(crate) async fn registration(task: &Value) -> Result<Value> {
     ) {
         return Ok(json!({"status": result["status"]}));
     }
+
     ensure!(
         result["status"] == "registered",
         "invalid registration status"
@@ -157,6 +161,7 @@ pub(crate) async fn registration(task: &Value) -> Result<Value> {
             "duplicate options"
         );
     }
+
     Ok(result)
 }
 
@@ -175,5 +180,6 @@ pub(crate) async fn outcome(operation: &str, input: &Value) -> Result<String> {
             || (operation == "desk-status" && outcome == "not_recorded"),
         "invalid outcome"
     );
+
     Ok(outcome.to_owned())
 }

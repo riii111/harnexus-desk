@@ -35,6 +35,7 @@ impl App {
             let (worker, turn) = target
                 .as_ref()
                 .map_or(("", ""), |(worker, turn)| (worker.as_str(), turn.as_str()));
+
             tx.execute(
                 "UPDATE reconciliation SET reason=NULL, state=CASE WHEN state IN ('delivery_unknown','reserved','superseded_unknown') THEN 'superseded_unknown' ELSE 'resolved' END WHERE item=? AND (worker != ? OR turn != ? OR ? = 0)",
                 params![key, worker, turn, i32::from(target.is_some())],
@@ -49,6 +50,7 @@ impl App {
 
         if !notify {
             tx.commit()?;
+
             return Ok(());
         }
 
@@ -61,6 +63,7 @@ impl App {
             "SELECT item FROM reconciliation WHERE request=? ORDER BY item",
             [&request],
         )?;
+
         tx.commit()?;
         if pending.is_empty() {
             return Ok(());
@@ -84,10 +87,12 @@ impl App {
                 Some("統括役への送達を確認できないため、送達を確認してから照合を再開する"),
             )
         };
+
         db.execute(
             "UPDATE reconciliation SET state=?, reason=? WHERE request=? AND state='reserved'",
             params![state, reason, request],
         )?;
+
         Ok(())
     }
 
@@ -111,6 +116,7 @@ impl App {
             if !eligible_question(&row, &valid_items) {
                 continue;
             }
+
             tx.execute(
                 "UPDATE questions SET dispatch='reserved' WHERE item=? AND worker=? AND turn=? AND id=? AND dispatch IS NULL",
                 params![row["item"].as_str(), row["worker"].as_str(), row["turn"].as_str(), row["id"].as_str()],
@@ -121,6 +127,7 @@ impl App {
         if reserved.is_empty() {
             return Ok(());
         }
+
         let prompt = format!(
             "朝報の確認事項を統括役として振り分けてください。本人の許可や操作が不要な相談は引き取り、担当に回答してください。本人が必要な場合は問いを差し戻してください。\n{} question-list\n各操作は朝報の手順に従ってください。GitHubへの投稿やマージの許可は推測しないでください。",
             self.desk_command()
@@ -140,6 +147,7 @@ impl App {
             )?;
         }
         tx.commit()?;
+
         Ok(())
     }
 }
@@ -179,11 +187,13 @@ mod tests {
     fn reconciliation_preserves_uncertain_delivery_and_reopens_resolved_targets() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let report = dir.path().join("report.json");
+
         std::fs::write(&report, "{}")?;
         let app = App::new(dir.path(), &report, "thread", false)?;
         let db = app.db()?;
         let item = json!({"key":"item"});
         let snapshot = json!({"worker":{"thread":"worker","turnId":"turn"},"completion":"unknown"});
+
         db.execute(
             "INSERT INTO snapshots(item,data,checked) VALUES (?,?,?)",
             rusqlite::params!["item", snapshot.to_string(), "now"],
@@ -196,17 +206,25 @@ mod tests {
                 |r| r.get(0),
             )?)
         };
+
         assert_eq!(state()?, "pending");
+
         db.execute("UPDATE reconciliation SET state='reserved'", [])?;
         db.execute("UPDATE snapshots SET data='{}'", [])?;
         app.reconcile(std::slice::from_ref(&item), false)?;
+
         assert_eq!(state()?, "superseded_unknown");
+
         db.execute("UPDATE snapshots SET data=?", [snapshot.to_string()])?;
         app.reconcile(std::slice::from_ref(&item), false)?;
+
         assert_eq!(state()?, "delivery_unknown");
+
         db.execute("UPDATE reconciliation SET state='resolved'", [])?;
         app.reconcile(&[item], false)?;
+
         assert_eq!(state()?, "pending");
+
         Ok(())
     }
 
@@ -220,14 +238,21 @@ mod tests {
         let items = HashSet::from(["item".to_owned()]);
         let mut row = json!({"item":"item","worker":"worker","data":"{}",
             "snapshot":"{\"worker\":{\"thread\":\"worker\"}}","error":null});
+
         assert!(eligible_question(&row, &items));
+
         row["data"] = json!("{\"recipient\":\"person\"}");
+
         assert!(!eligible_question(&row, &items));
+
         row["data"] = json!("{}");
         row["worker"] = json!("other");
+
         assert!(!eligible_question(&row, &items));
+
         row["worker"] = json!("worker");
         row["error"] = json!("unavailable");
+
         assert!(!eligible_question(&row, &items));
     }
 }

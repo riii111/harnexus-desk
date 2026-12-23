@@ -95,10 +95,12 @@ enum Operation {
 
 fn input() -> Result<String> {
     let mut text = String::new();
+
     std::io::stdin().take(LIMIT + 1).read_to_string(&mut text)?;
     if text.len() as u64 > LIMIT {
         bail!("入力が長すぎます");
     }
+
     Ok(text)
 }
 
@@ -108,6 +110,7 @@ fn one(db: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Opti
 
 fn print_json(value: &Value) -> Result<()> {
     writeln!(std::io::stdout(), "{value}")?;
+
     Ok(())
 }
 
@@ -139,7 +142,9 @@ fn serve_local(desk: &Path, report_path: &Path, thread: &str) -> Result<()> {
             if previous["report"] != report_path.canonicalize()?.to_string_lossy().as_ref() {
                 bail!("同じスレッドで別の報告が開いています");
             }
+
             writeln!(std::io::stdout(), "{}", string(&previous["url"]))?;
+
             return Ok(());
         }
         Err(TryLockError::Error(error)) => return Err(error.into()),
@@ -147,12 +152,15 @@ fn serve_local(desk: &Path, report_path: &Path, thread: &str) -> Result<()> {
 
     let app = App::new(desk, report_path, thread, true)?;
     let result = crate::serve(app, &metadata);
+
     drop(lock);
+
     result
 }
 
 fn start_server(desk: &Path, report_path: &Path) -> Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
+
     command
         .arg("morning")
         .arg("--desk")
@@ -170,12 +178,14 @@ fn start_server(desk: &Path, report_path: &Path) -> Result<()> {
             if libc::setsid() == -1 {
                 return Err(std::io::Error::last_os_error());
             }
+
             Ok(())
         });
     }
 
     let mut child = command.spawn()?;
     let mut line = String::new();
+
     BufReader::new(child.stdout.take().context("標準出力を取得できません")?)
         .read_line(&mut line)?;
 
@@ -184,6 +194,7 @@ fn start_server(desk: &Path, report_path: &Path) -> Result<()> {
     }
 
     writeln!(std::io::stdout(), "{}", line.trim())?;
+
     Ok(())
 }
 
@@ -213,6 +224,7 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
                 "SELECT c.id,c.item,c.worker,c.turn,c.state,c.decision FROM consultations c LEFT JOIN consultation_resolutions r ON c.id=r.id WHERE c.decision IS NOT NULL AND c.state IN ('unread','read') AND r.id IS NULL ORDER BY c.created",
                 [],
             )?;
+
             print_json(&json!(list))?;
         }
         Operation::ConsultationResolve { id } => {
@@ -234,6 +246,7 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
             if string(&target["thread"]).is_empty() {
                 bail!("担当を照合できません");
             }
+
             print_json(&target)?;
         }
         Operation::TeamRead { id } => {
@@ -255,6 +268,7 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
                             .join(", ")
                     );
                 }
+
                 string(&list[0]["id"]).to_owned()
             };
             let mut row = one(
@@ -286,6 +300,7 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
         }
         operation => reconcile(operation, &report, &path)?,
     }
+
     Ok(())
 }
 
@@ -311,6 +326,7 @@ fn resolution_evidence() -> Result<String> {
     if evidence.is_empty() || evidence.chars().count() > 4000 {
         bail!("解決の根拠を入力してください");
     }
+
     Ok(evidence.to_owned())
 }
 
@@ -324,6 +340,7 @@ fn resolve_consultation(path: &Path, id: &str) -> Result<()> {
     if changed == 0 {
         bail!("未解決の相談を確認できません");
     }
+
     print_json(&json!({"state":"resolved"}))
 }
 
@@ -338,6 +355,7 @@ fn resolve_question(path: &Path, key: &str, worker: &str, turn: &str, id: &str) 
     if changed == 0 {
         bail!("未解決の確認事項を照合できません");
     }
+
     print_json(&json!({"state":"completed"}))
 }
 
@@ -386,15 +404,18 @@ fn handle_question(
             if !current["workerError"].is_null() || current["worker"]["thread"] != worker {
                 bail!("担当が変わりました");
             }
+
             let question: Value = serde_json::from_str(string(&row["data"]))?;
             if question["recipient"] == "person" {
                 bail!("本人宛ての確認事項です");
             }
+
             if claim {
                 let changed = tx.execute("UPDATE questions SET state='claimed' WHERE item=? AND worker=? AND turn=? AND id=? AND state='open' AND pending IS NULL", [&key, &worker, &turn, &id])?;
                 if changed == 0 {
                     bail!("確認事項を引き取れません");
                 }
+
                 tx.commit()?;
                 print_json(&json!({"state":"claimed"}))?;
             } else if escalate {
@@ -405,21 +426,25 @@ fn handle_question(
                 if !observe::valid_questions(&json!([proposed])) {
                     bail!("差戻しが不正です");
                 }
+
                 let changed = tx.execute("UPDATE questions SET state='open', data=?, dispatch=NULL, draft='{}' WHERE item=? AND worker=? AND turn=? AND id=? AND state='claimed' AND pending IS NULL", rusqlite::params![proposed.to_string(), key, worker, turn, id])?;
                 if changed == 0 {
                     bail!("引き取り済みの確認事項ではありません");
                 }
+
                 tx.commit()?;
                 print_json(&json!({"state":"open"}))?;
             } else {
                 if row["state"] != "claimed" || !row["pending"].is_null() {
                     bail!("引き取り済みの確認事項ではありません");
                 }
+
                 let body = input()?;
                 let body = body.trim();
                 if body.is_empty() || body.chars().count() > 16000 {
                     bail!("回答が不正です");
                 }
+
                 let pr = &current["pr"];
                 let displayed =
                     json!({"worker":worker,"pr":pr["url"],"base":pr["base"],"head":pr["head"]});
@@ -429,6 +454,7 @@ fn handle_question(
                     "body":format!("統括役から手順相談への回答\n対象の問い: {}\n回答: {}\n本人の許可ではありません。", string(&question["text"]), body)
                 });
                 let raw = string(&row["data"]).to_owned();
+
                 drop(tx);
                 drop(db);
                 let app = App::new(desk, report_path, thread, false)?;
@@ -440,11 +466,13 @@ fn handle_question(
                     [string(&result["id"])],
                 )?
                 .context("相談を確認できません")?;
+
                 print_json(&json!({"id":result["id"],"state":sent["state"]}))?;
             }
         }
         _ => bail!("操作が不正です"),
     }
+
     Ok(())
 }
 
@@ -464,6 +492,7 @@ fn assessment_fields(previous: &Value) -> Value {
             assessed[field] = value.clone();
         }
     }
+
     assessed
 }
 
@@ -485,6 +514,7 @@ fn assess(
     {
         bail!("担当または対象ターンが一致しません");
     }
+
     let source = input()?;
     let record = observe::result_record(&format!("朝報結果: {}", source.trim()))
         .context("判定の形式が不正です")?;
@@ -507,6 +537,7 @@ fn assess(
     let mut merged = observe::result_record(string(&target["report"])).unwrap_or_else(|| json!({}));
     if let Some(old) = &old {
         let old: Value = serde_json::from_str(string(&old["data"]))?;
+
         merge(&mut merged, &old)?;
     }
     if record.get("commit").is_some() && record["commit"] != merged["commit"] {
@@ -519,6 +550,7 @@ fn assess(
     if observe::result_record(&format!("朝報結果: {merged}")).is_none() {
         bail!("判定の形式が不正です");
     }
+
     target["completionTarget"] = json!(observe::completion_scope(&entry, &target, Some(&merged)));
     let mut assessed = observe::assess(&entry, key, &target, &merged, Some(&previous))
         .context("到達の根拠を照合できません")?;
@@ -528,6 +560,7 @@ fn assess(
     {
         bail!("到達の根拠を照合できません");
     }
+
     let matching = snapshot.is_some()
         && previous["worker"]["thread"] == worker
         && previous["worker"]["turnId"] == turn;
@@ -547,6 +580,7 @@ fn assess(
         {
             bail!("担当または対象PRを再確認してください");
         }
+
         assessed = assessment_fields(&previous);
     } else if matching {
         merge(&mut previous, &assessed)?;
@@ -555,6 +589,7 @@ fn assess(
     if read_snapshot(&tx)? != snapshot || read_assessment(&tx)? != old {
         bail!("照合中に朝報が更新されました。再実行してください");
     }
+
     tx.execute("INSERT INTO assessments VALUES (?, ?, ?, ?) ON CONFLICT(item,worker,turn) DO UPDATE SET data=excluded.data", rusqlite::params![key, worker, turn, merged.to_string()])?;
     if matching {
         let row = json!({"data":previous.to_string(),"error":snapshot.as_ref().and_then(|s|s.get("error"))});
@@ -572,6 +607,7 @@ fn assess(
     }
     tx.commit()?;
     print_json(&assessed)?;
+
     Ok(())
 }
 
@@ -584,6 +620,7 @@ fn reconcile(operation: Operation, report: &Value, path: &Path) -> Result<()> {
             {
                 bail!("一覧を取得中です。取得後に再実行してください");
             }
+
             let list = rows(
                 &db,
                 "SELECT r.item,r.worker,r.turn,r.state,r.reason,s.data,s.error FROM reconciliation r JOIN snapshots s ON s.item=r.item WHERE r.state NOT IN ('resolved','superseded_unknown') ORDER BY r.rowid",
@@ -612,10 +649,12 @@ fn reconcile(operation: Operation, report: &Value, path: &Path) -> Result<()> {
             {
                 bail!("照合対象が更新されました");
             }
+
             let changed = db.execute("UPDATE reconciliation SET state='claimed', reason=NULL WHERE item=? AND worker=? AND turn=? AND state IN ('pending','sent','delivery_unknown','stopped')", [&key, &worker, &turn])?;
             if changed == 0 {
                 bail!("照合対象が一致しません");
             }
+
             print_json(&json!({"state":"claimed"}))?;
         }
         Operation::ReconcileStop {
@@ -630,22 +669,27 @@ fn reconcile(operation: Operation, report: &Value, path: &Path) -> Result<()> {
             {
                 bail!("停止理由が不正です");
             }
+
             let db = store::connect(path)?;
             let changed = db.execute("UPDATE reconciliation SET state='stopped', reason=? WHERE item=? AND worker=? AND turn=? AND state IN ('sent','delivery_unknown','claimed')", [&reason, &key, &worker, &turn])?;
             if changed == 0 {
                 bail!("照合対象が一致しません");
             }
+
             print_json(&json!({"state":"stopped","reason":reason}))?;
         }
         _ => bail!("操作が不正です"),
     }
+
     Ok(())
 }
 
 fn merge(target: &mut Value, source: &Value) -> Result<()> {
     let target = target.as_object_mut().context("判定の形式が不正です")?;
     let source = source.as_object().context("判定の形式が不正です")?;
+
     target.extend(source.clone());
+
     Ok(())
 }
 
@@ -656,6 +700,7 @@ mod tests {
     #[test]
     fn request_ids_must_be_canonical() {
         let id = "550e8400-e29b-41d4-a716-446655440000";
+
         assert!(actions::request_id(&json!(id)).is_ok());
         assert!(actions::request_id(&json!(id.to_uppercase())).is_err());
         assert!(actions::request_id(&json!("not-a-uuid")).is_err());
@@ -667,15 +712,20 @@ mod tests {
             "data": json!({"worker":{"thread":"worker","turnId":"turn","turn":"completed"}}).to_string(),
             "error":null, "item_worker":null, "item_turn":null
         });
+
         assert_eq!(
             actions::reconciliation_target(&json!({}), &row),
             Some(("worker".into(), "turn".into()))
         );
+
         row["data"] = json!({"worker":{"thread":"worker","turnId":"turn","status":"active"}})
             .to_string()
             .into();
+
         assert!(actions::reconciliation_target(&json!({}), &row).is_none());
+
         row["error"] = json!("取得失敗");
+
         assert_eq!(
             actions::reconciliation_target(&json!({}), &row),
             Some(("worker".into(), "turn".into()))
@@ -688,6 +738,7 @@ mod tests {
             "data": json!({"worker":{"thread":"worker","turnId":"turn","turn":"completed"},"question":null,"completion":"verified"}).to_string(),
             "error":null, "item_worker":null, "item_turn":null
         });
+
         assert!(actions::reconciliation_target(&json!({}), &row).is_none());
     }
 }

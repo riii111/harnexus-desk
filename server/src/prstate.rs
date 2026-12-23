@@ -56,6 +56,7 @@ fn crew_review(key: &str, worker: &str, target: &Value) -> Result<Value> {
     }
 
     let review = query("harnexus-crew", &args)?;
+
     Ok(display_review(&review, key, worker, target))
 }
 
@@ -117,6 +118,7 @@ fn check_labels(rows: Option<&Vec<Value>>) -> Vec<&'static str> {
             labels.push("CI未確認");
         }
     }
+
     labels
 }
 
@@ -144,6 +146,7 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
         if changed {
             continue;
         }
+
         let mut out = json!({
             "url":url, "head":q["headRefOid"], "base":q["baseRefOid"], "state":q["state"],
             "draft":q["isDraft"], "merge":q["mergeStateStatus"], "reviewDecision":q["reviewDecision"],
@@ -152,10 +155,13 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
         });
         if first["data"]["checks"] != last["data"]["checks"] {
             out["ciError"] = json!("確認中にPRまたはCIが更新されました");
+
             return Ok(out);
         }
+
         let (Ok(checks), Ok(required)) = (checks, required) else {
             out["ciError"] = json!("CI詳細を取得できません");
+
             return Ok(out);
         };
 
@@ -167,6 +173,7 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
             .any(|list| list.is_none_or(|v| !v.iter().all(Value::is_object)))
         {
             out["ciError"] = json!("CI詳細を取得できません");
+
             return Ok(out);
         }
 
@@ -204,6 +211,7 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
         out["ci"] = json!(labels.join("・"));
         out["ciState"] = json!(state);
         out["ciChecked"] = checks["observedAt"].clone();
+
         return Ok(out);
     }
     bail!("確認中にPRが更新されました")
@@ -238,6 +246,7 @@ pub(crate) fn graph_branches(url: &str, snapshot: &Value) -> Result<Value> {
     {
         bail!("PRのブランチを確認できない")
     }
+
     Ok(json!({
         "title":data["title"].as_str().filter(|s| !s.trim().is_empty()),
         "baseName":data["baseRefName"], "headName":data["headRefName"],
@@ -271,6 +280,7 @@ fn ci_wait_only(record: &Value) -> bool {
     if let Some(wait) = record.get("waitFor") {
         return wait == "ci";
     }
+
     // 旧形式には待機対象がないため、単独のCI待ちと確認できる報告だけを移行する。
     let reason = record["reason"]
         .as_str()
@@ -283,6 +293,7 @@ fn ci_wait_only(record: &Value) -> bool {
     ) {
         return true;
     }
+
     let Some(reason) = reason.strip_prefix("CI") else {
         return false;
     };
@@ -312,6 +323,7 @@ fn assess_open_pr(
     {
         return json!({});
     }
+
     let waiting = ci_wait_only(record);
     if record["outcome"] == "stopped" && !waiting {
         return json!({"completion":"stopped","completionReason":record["reason"]});
@@ -336,6 +348,7 @@ fn assess_open_pr(
     if !pr["ciError"].is_null() || pr["ciStale"] == true {
         return json!({"completion":"unknown","completionReason":"統括役が必須CIを確認"});
     }
+
     match pr["ciState"].as_str() {
         Some("failure") => {
             return json!({"completion":"stopped","completionReason":pr["ci"].as_str().unwrap_or("CI失敗")});
@@ -601,6 +614,7 @@ fn assess_worker(
         }
     }
     result["worker"] = worker;
+
     record
 }
 
@@ -677,6 +691,7 @@ pub(crate) fn observe(
             },
             entry["completion_target"] == "merge",
         );
+
         merge(&mut result, &assessment);
     } else if record.as_ref().is_some_and(ci_wait_only)
         && result["workerError"].is_null()
@@ -714,6 +729,7 @@ mod tests {
         let review = json!({"task":"gh:a/b#1","worker":"worker","reviewer":"reviewer",
             "pr":target["url"],"head":target["head"],"base":"b".repeat(40),"status":"answered","verdict":"lgtm"});
         let display = |r: &Value| display_review(r, "gh:a/b#1", "worker", &target);
+
         assert_eq!(display(&review)["verdict"], "passed");
 
         for (key, value) in [
@@ -727,6 +743,7 @@ mod tests {
         ] {
             let mut invalid = review.clone();
             invalid[key] = json!(value);
+
             assert_eq!(display(&invalid)["verdict"], "unknown", "{key}");
         }
     }
@@ -736,6 +753,7 @@ mod tests {
         let target = json!({"url":null,"head":"a".repeat(40)});
         let mut review = json!({"task":"manual:local","worker":"w","reviewer":"r","pr":null,
             "head":target["head"],"base":"b".repeat(40),"status":"waiting","verdict":"unknown"});
+
         assert_eq!(
             display_review(&review, "manual:local", "w", &target)["status"],
             "waiting"
@@ -743,6 +761,7 @@ mod tests {
 
         review["status"] = json!("answered");
         review["verdict"] = json!("changes");
+
         assert_eq!(
             display_review(&review, "manual:local", "w", &target)["verdict"],
             "changes"
@@ -758,12 +777,15 @@ mod tests {
         let record = json!({"outcome":"completed","commit":"head","tests":{"status":"passed","evidence":"checks"}});
         let pr = json!({"head":"head","ciState":"success","unresolvedThreads":0});
         let review = json!({"verdict":"passed"});
+
         assert_eq!(
             assess_draft(&worker, &record, &pr, &review)["completion"],
             "verified"
         );
+
         let mut stale = pr.clone();
         stale["ciStale"] = json!(true);
+
         assert_eq!(
             assess_draft(&worker, &record, &stale, &review)["completion"],
             "unknown"
@@ -772,12 +794,14 @@ mod tests {
             assess_draft(&worker, &record, &pr, &Value::Null)["completion"],
             "unknown"
         );
+
         let mut waiting = record;
         for reason in ["完了を待っています", "チェック集計中", "実行中"] {
             merge(
                 &mut waiting,
                 &json!({"outcome":"stopped","waitFor":"ci","reason":reason}),
             );
+
             assert_eq!(
                 assess_draft(&worker, &waiting, &pr, &review)["completion"],
                 "verified"
@@ -789,31 +813,39 @@ mod tests {
             json!({"ciState":"failure"}),
         ] {
             let mut blocked = pr.clone();
+
             merge(&mut blocked, &blocker);
+
             assert_eq!(
                 assess_draft(&worker, &waiting, &blocked, &review)["completion"],
                 "stopped"
             );
         }
         let blocked = json!({"outcome":"stopped","reason":"CI失敗の修正と照合を保留"});
+
         assert_eq!(
             assess_draft(&worker, &blocked, &pr, &review)["completion"],
             "stopped"
         );
+
         let mixed = json!({"outcome":"stopped","reason":"必須チェックの照合保留。秘密情報が差分に残っているため作業を停止"});
+
         assert_eq!(
             assess_draft(&worker, &mixed, &pr, &review)["completion"],
             "stopped"
         );
+
         for reason in ["CI待機タイムアウト", "CI timeout", "CI待機中にタイムアウト"]
         {
             let waiting = json!({"outcome":"stopped","reason":reason,"commit":"head","tests":{"status":"passed","evidence":"checks"}});
+
             assert_eq!(
                 assess_draft(&worker, &waiting, &pr, &review)["completion"],
                 "verified"
             );
         }
         let mixed = json!({"outcome":"stopped","reason":"CI timeout; 配備権限がない"});
+
         assert_eq!(
             assess_draft(&worker, &mixed, &pr, &review)["completion"],
             "stopped"
