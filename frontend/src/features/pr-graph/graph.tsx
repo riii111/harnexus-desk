@@ -6,6 +6,9 @@ import {
   Handle,
   Position,
   BaseEdge,
+  Panel,
+  useReactFlow,
+  ReactFlowProvider,
   type Edge,
   type EdgeProps,
   type Node,
@@ -20,14 +23,18 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import type { PrGraphEntry, Item } from "../../shared/api/report";
+import { itemPrUrls, type PrGraphEntry, type Item } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
-import { graphPositions } from "../../shared/lib/graph-layout";
+import { graphLayout } from "./layout";
 import { prGraphView } from "./pr-graph";
+import { useGraphWidth } from "./use-graph-width";
 
-type GraphNode = Node<{ entry: PrGraphEntry; onSelect: () => void; cyclic: boolean }, "live">;
+type GraphNode = Node<
+  { entry: PrGraphEntry; onSelect: () => void; cyclic: boolean; group: string },
+  "live"
+>;
 
-function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
+function LiveNode({ data: { entry, onSelect, cyclic, group } }: NodeProps<GraphNode>) {
   const status =
     entry.snapshot?.state === "MERGED"
       ? "Merged"
@@ -62,7 +69,18 @@ function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
   ].filter(Boolean);
 
   return (
-    <button className="prnode" onClick={onSelect}>
+    <button
+      className="prnode"
+      onClick={onSelect}
+      title={[
+        group,
+        entry.branches?.headRepository,
+        entry.title || entry.branches?.title,
+        ...indicators,
+      ]
+        .filter(Boolean)
+        .join("\n")}
+    >
       <Handle type="target" position={Position.Top} />
       <Handle type="source" id="bottom" position={Position.Bottom} />
       <Handle type="source" id="right" position={Position.Right} />
@@ -74,6 +92,7 @@ function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
         <Icon size={14} />
         {status} · #{entry.url.split("/").pop()}
       </span>
+      {group && <small className="prnode-group">{group}</small>}
       <small> {entry.branches?.headRepository || entry.url.split("/").slice(3, 5).join("/")}</small>
       <strong>
         {entry.title || entry.branches?.title || "タイトル取得不可"}
@@ -89,6 +108,16 @@ function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
 
 const graphNodeTypes = { live: LiveNode };
 
+function FitButton() {
+  const { fitView } = useReactFlow();
+
+  return (
+    <Panel position="top-right">
+      <button onClick={() => void fitView({ padding: 0.15, maxZoom: 1 })}>全体表示</button>
+    </Panel>
+  );
+}
+
 type DependencyEdge = Edge<{ lane: number }, "dependency">;
 
 function DependencyWire({
@@ -101,7 +130,7 @@ function DependencyWire({
   data,
 }: EdgeProps<DependencyEdge>) {
   const lane = data!.lane;
-  const path = `M ${sourceX} ${sourceY} H ${sourceX + 16} V ${sourceY + 95} H ${lane} V ${targetY + 95} H ${targetX - 16} V ${targetY} H ${targetX}`;
+  const path = `M ${sourceX} ${sourceY} H ${sourceX + 16} V ${sourceY + 120} H ${lane} V ${targetY + 120} H ${targetX - 16} V ${targetY} H ${targetX}`;
 
   return (
     <BaseEdge
@@ -119,14 +148,43 @@ export function PrGraph({
   entries,
   allEntries,
   items,
+  allItems,
   open,
 }: {
   entries: PrGraphEntry[];
   allEntries: PrGraphEntry[];
   items: { item: Item }[];
+  allItems: { item: Item }[];
+  open: (key: string) => void;
+}) {
+  return (
+    <ReactFlowProvider>
+      <Graph
+        entries={entries}
+        allEntries={allEntries}
+        items={items}
+        allItems={allItems}
+        open={open}
+      />
+    </ReactFlowProvider>
+  );
+}
+
+function Graph({
+  entries,
+  allEntries,
+  items,
+  allItems,
+  open,
+}: {
+  entries: PrGraphEntry[];
+  allEntries: PrGraphEntry[];
+  items: { item: Item }[];
+  allItems: { item: Item }[];
   open: (key: string) => void;
 }) {
   const [selected, select] = useState<string>();
+  const { container, width: viewportWidth } = useGraphWidth();
 
   useKeyDown(document, (event) => {
     if (selected && event.key === "Escape") select(undefined);
@@ -136,27 +194,53 @@ export function PrGraph({
     allEntries,
     entries,
   );
-  const positions = graphPositions(
-    entries.map((entry) => {
-      const id = entry.url.toLowerCase();
+  const { positions, groups, sections, connected, totals } = graphLayout(
+    entries,
+    allItems,
+    visibleParents,
+    visibleDependencies,
+    viewportWidth,
+  );
+  const nodes: Node[] = [
+    ...sections.map((section, index) => ({
+      id: `section:${index}`,
+      position: { x: section.x, y: section.y },
+      data: {
+        label: (
+          <>
+            <span className="graph-section-name" title={section.name}>
+              {section.name}
+            </span>
+            <span className="graph-section-progress">
+              {section.merged} / {section.total}件マージ済み
+            </span>
+          </>
+        ),
+      },
+      className: "graph-section",
+      style: { width: section.width, height: section.height },
+      selectable: false,
+      draggable: false,
+    })),
+    ...entries.map((entry) => {
+      const id = entry.url.toLowerCase(),
+        [x, y] = positions.get(id)!;
+      const name = groups.get(id)?.join("・") || "所属不明";
+      const total = totals.get(name)!;
 
       return {
         id,
-        parents: [parents.get(id)].filter((value): value is string => !!value),
+        type: "live",
+        position: { x, y },
+        data: {
+          entry,
+          onSelect: () => select(id),
+          cyclic: cyclic.has(id),
+          group: connected.has(id) ? `${name}　${total.merged} / ${total.total}件` : "",
+        },
       };
     }),
-  );
-  const nodes: GraphNode[] = entries.map((entry) => {
-    const id = entry.url.toLowerCase(),
-      [x, y] = positions.get(id)!;
-
-    return {
-      id,
-      type: "live",
-      position: { x, y },
-      data: { entry, onSelect: () => select(id), cyclic: cyclic.has(id) },
-    };
-  });
+  ];
   let dependencyLane = 282;
   for (const [x] of positions.values()) dependencyLane = Math.max(dependencyLane, x + 282);
   const edges = [
@@ -180,10 +264,7 @@ export function PrGraph({
   ];
   const chosen = selected && shown.has(selected) && byUrl.get(selected);
   const associated = chosen
-    ? items.filter(
-        ({ item }) =>
-          (item.observation?.pr?.url || item.observation?.prUrl || "").toLowerCase() === selected,
-      )
+    ? items.filter(({ item }) => itemPrUrls(item).some((url) => url.toLowerCase() === selected))
     : [];
   const parent = chosen ? byUrl.get(parents.get(chosen.url.toLowerCase()) || "") : undefined;
   const children = chosen
@@ -218,7 +299,7 @@ export function PrGraph({
   }
 
   return (
-    <div className="map">
+    <div className="map" ref={container}>
       <div className="legend">
         {entries.filter((entry) => entry.snapshot?.state === "MERGED").length} / {entries.length}{" "}
         件マージ済み　 Open · Draft · Merged · Closed · 未確認　━━▶ 親子関係　┄┄▶ 作業上の依存
@@ -228,19 +309,24 @@ export function PrGraph({
         edges={edges}
         nodeTypes={graphNodeTypes}
         edgeTypes={graphEdgeTypes}
-        fitView
-        fitViewOptions={{ padding: 0.35, maxZoom: 1.15 }}
+        defaultViewport={{ x: 20, y: 20, zoom: 1 }}
+        minZoom={0.01}
         nodesDraggable={false}
         nodesConnectable={false}
         onPaneClick={() => select(undefined)}
       >
         <Background />
         <Controls showInteractive={false} />
+        <FitButton />
       </ReactFlow>
       {chosen && (
         <aside className="graph-detail">
           <button onClick={() => select(undefined)}>閉じる</button>
           <h2>{chosen.title || chosen.branches?.title || "タイトル取得不可"}</h2>
+          <p>
+            リポジトリ:{" "}
+            {chosen.branches?.headRepository || chosen.url.split("/").slice(3, 5).join("/")}
+          </p>
           <p>{chosen.stale ? "前回確認の情報" : ""}</p>
           <p>
             ブランチ:{" "}

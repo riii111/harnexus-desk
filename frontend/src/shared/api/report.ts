@@ -160,6 +160,13 @@ export type Report = {
   >;
 };
 
+export function itemPrUrls(item: Item): string[] {
+  if (item.common) return item.common.pullRequests;
+  const url = item.observation?.pr?.url || item.observation?.prUrl;
+
+  return url ? [url] : [];
+}
+
 export function identity(q: Question) {
   return { item: q.item, worker: q.worker, turn: q.turn, questionId: q.id };
 }

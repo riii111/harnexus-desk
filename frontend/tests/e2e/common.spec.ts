@@ -77,10 +77,25 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
 
     await page.keyboard.press("Escape");
 
+    await page.getByLabel("検索").fill("PR #2");
+
+    await expect(page.locator(".card")).toHaveCount(2);
+
+    await page.getByLabel("検索").fill("");
+
     await page.getByRole("button", { name: "PRの関係図" }).click();
 
     await expect(page.getByText("親PR")).toBeVisible();
     await expect(page.getByText("子PR")).toBeVisible();
+    await expect(page.locator(".prnode").filter({ hasText: "サンプル" })).toHaveCount(2);
+
+    await page.getByRole("button", { name: "Open PR #2" }).click();
+
+    await expect(page.locator(".graph-detail")).toContainText("案件詳細: 依存関係の調査");
+
+    await page.getByRole("button", { name: "案件詳細: 依存関係の調査" }).click();
+
+    await expect(detail).toContainText("照合結果: 未確認");
     expect(posts).toEqual(["mark-read"]);
   } finally {
     server.kill();

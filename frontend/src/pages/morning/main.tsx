@@ -17,6 +17,7 @@ import { createRoot } from "react-dom/client";
 import { PrGraph } from "../../features/pr-graph/graph";
 import type { Row } from "../../features/report/report";
 import { useReport } from "../../features/report/use-report";
+import { itemPrUrls } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
 import { Button } from "../../shared/ui/button";
 import { DeskHeader, useTheme } from "../../shared/ui/desk-header";
@@ -64,6 +65,7 @@ function App() {
       item.key,
       item.observation?.pr?.url,
       item.observation?.prUrl,
+      ...itemPrUrls(item).flatMap((url) => [url, `PR #${url.split("/").pop()}`]),
       `PR #${(item.observation?.pr?.url || item.observation?.prUrl || "").split("/").pop()}`,
       priority[0],
       summary,
@@ -100,8 +102,7 @@ function App() {
       matchesEntry ||
       eligible.some(
         (row) =>
-          (row.item.observation?.pr?.url || row.item.observation?.prUrl || "").toLowerCase() ===
-            url && matchesRow(row),
+          itemPrUrls(row.item).some((value) => value.toLowerCase() === url) && matchesRow(row),
       )
     );
   });
@@ -204,6 +205,7 @@ function App() {
               entries={graph}
               allEntries={snapshot.state.prGraph || []}
               items={eligible}
+              allItems={snapshot.items}
               open={snapshot.open}
             />
           ) : (
