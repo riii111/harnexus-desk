@@ -237,6 +237,7 @@ export function describe(state: Report, item: Item) {
     if (done) return "done";
     if (!item.error && questionRows.some((q) => q.state === "claimed")) return "work";
     if (!item.error && obs.draftPhase === "ci_pending") return "ci";
+    if (!item.error && obs.draftPhase === "merge_pending") return "ci";
     if (["sent", "claimed"].includes(obs.handoff?.state ?? "")) return "work";
     if (item.error || obs.reviewError || !questionKnown) return "stopped";
     if (item.common) {

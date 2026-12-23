@@ -376,8 +376,12 @@ pub(crate) fn mark(db: &Connection, id: &str, state: &str) -> Result<bool> {
     )? > 0)
 }
 
-pub(crate) fn snapshot(db: &mut Connection, item: &str, data: &Value, checked: &str) -> Result<()> {
-    let tx = db.transaction()?;
+pub(crate) fn save_snapshot(
+    tx: &rusqlite::Transaction<'_>,
+    item: &str,
+    data: &Value,
+    checked: &str,
+) -> Result<()> {
     let worker = &data["worker"];
     if let (Some(thread), Some(turn)) = (worker["thread"].as_str(), worker["turnId"].as_str())
         && !thread.is_empty()
@@ -405,7 +409,6 @@ pub(crate) fn snapshot(db: &mut Connection, item: &str, data: &Value, checked: &
     }
     tx.execute("INSERT INTO snapshots VALUES (?,?,?,NULL) ON CONFLICT(item) DO UPDATE SET data=excluded.data,checked=excluded.checked,error=NULL",
         params![item,data.to_string(),checked])?;
-    tx.commit()?;
     Ok(())
 }
 

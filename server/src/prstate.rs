@@ -268,12 +268,19 @@ fn ci_wait_only(record: &Value) -> bool {
     if record["outcome"] != "stopped" {
         return false;
     }
+    if let Some(wait) = record.get("waitFor") {
+        return wait == "ci";
+    }
+    // 旧形式には待機対象がないため、単独のCI待ちと確認できる報告だけを移行する。
     let reason = record["reason"]
         .as_str()
         .unwrap_or_default()
         .trim()
         .trim_end_matches(['。', '.']);
-    if reason == "必須チェックの照合保留" {
+    if matches!(
+        reason,
+        "必須チェックの照合保留" | "観測したCIは成功したが、必須チェックの網羅性を確認できない"
+    ) {
         return true;
     }
     let Some(reason) = reason.strip_prefix("CI") else {
@@ -293,25 +300,42 @@ fn ci_wait_only(record: &Value) -> bool {
     matches!(reason, "期限切れ" | "タイムアウト") || reason.eq_ignore_ascii_case("timeout")
 }
 
-pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &Value) -> Value {
+fn assess_open_pr(
+    worker: &Value,
+    record: &Value,
+    pr: &Value,
+    review: &Value,
+    merge_target: bool,
+) -> Value {
     if worker["turn"] != "completed"
         || matches!(worker["status"].as_str(), Some("active" | "inProgress"))
     {
         return json!({});
     }
-    if record["outcome"].is_null() {
-        return json!({"completion":"unknown","completionReason":"統括役が担当の完了報告を確認"});
+    let waiting = ci_wait_only(record);
+    if record["outcome"] == "stopped" && !waiting {
+        return json!({"completion":"stopped","completionReason":record["reason"]});
     }
-
-    let reason = record["reason"].as_str().unwrap_or_default();
-    let timeout = ci_wait_only(record);
-    if record["outcome"] == "stopped" && !timeout {
-        return json!({"completion":"stopped","completionReason":reason});
+    if review["verdict"] == "changes" {
+        return json!({"completion":"stopped","completionReason":"独立レビューの指摘が未解決です"});
     }
-    if worker["completionTarget"] != "draft_pr" {
+    if pr["reviewDecision"] == "CHANGES_REQUESTED"
+        || pr["unresolvedThreads"].as_u64().is_some_and(|n| n > 0)
+    {
+        return json!({"completion":"stopped","completionReason":"PRの指摘が未解決です"});
+    }
+    if merge_target && pr["merge"] == "DIRTY" {
+        return json!({"completion":"stopped","completionReason":"マージ競合の解消が必要です"});
+    }
+    if record["tests"]["status"] == "failed" && record["commit"] == pr["head"] {
+        return json!({"completion":"stopped","completionReason":record["tests"]["evidence"]});
+    }
+    if !merge_target && worker["completionTarget"] != "draft_pr" {
         return json!({"completion":"unknown","completionReason":"統括役が現在の依頼範囲を確認"});
     }
-
+    if !pr["ciError"].is_null() || pr["ciStale"] == true {
+        return json!({"completion":"unknown","completionReason":"統括役が必須CIを確認"});
+    }
     match pr["ciState"].as_str() {
         Some("failure") => {
             return json!({"completion":"stopped","completionReason":pr["ci"].as_str().unwrap_or("CI失敗")});
@@ -319,10 +343,10 @@ pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &
         Some("pending") => {
             return json!({"completion":"unknown","completionReason":"CI待ち","draftPhase":"ci_pending"});
         }
-        Some("success") if pr["ciError"].is_null() && pr["ciStale"] != true => (),
+        Some("success") => (),
         _ => return json!({"completion":"unknown","completionReason":"統括役が必須CIを確認"}),
     }
-    if record["outcome"] != "completed" && !timeout {
+    if record["outcome"] != "completed" && !waiting {
         return json!({"completion":"unknown","completionReason":"担当の完了報告を確認できません"});
     }
 
@@ -334,21 +358,14 @@ pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &
         return json!({"completion":"unknown","completionReason":"統括役が現行headの検証結果を確認"});
     }
 
-    if review["verdict"] == "changes" {
-        return json!({"completion":"unknown","completionReason":"独立レビューの指摘が未解決です"});
-    }
     if review["verdict"] != "passed" {
         return json!({"completion":"unknown","completionReason":"統括役が現行headの独立レビューを確認"});
     }
-
-    match pr["unresolvedThreads"].as_u64() {
-        None => {
-            return json!({"completion":"unknown","completionReason":"統括役がPRの指摘を確認"});
-        }
-        Some(n) if n > 0 => {
-            return json!({"completion":"unknown","completionReason":"PRの指摘が未解決です"});
-        }
-        _ => (),
+    if pr["unresolvedThreads"].as_u64().is_none() {
+        return json!({"completion":"unknown","completionReason":"統括役がPRの指摘を確認"});
+    }
+    if merge_target {
+        return json!({"completion":"unknown","completionReason":"マージ待ち","draftPhase":"merge_pending"});
     }
 
     json!({"completion":"verified","completionReason":"Draft PRの到達を確認",
@@ -396,7 +413,7 @@ fn initial_snapshot(
         "next":entry["next_action"].as_str().unwrap_or_default(), "pr":null,
         "prUrl":if pr.is_empty() { None } else { Some(pr) },
         "prRequired":entry["kind"].as_str().unwrap_or("implementation") == "implementation"
-            && entry["completion_target"].as_str().unwrap_or("draft_pr") == "draft_pr",
+            && matches!(entry["completion_target"].as_str().unwrap_or("draft_pr"), "draft_pr" | "merge"),
         "checked":OffsetDateTime::now_utc().format(&Rfc3339)?
     });
 
@@ -641,12 +658,15 @@ pub(crate) fn observe(
     }
 
     if entry["kind"].as_str().unwrap_or("implementation") == "implementation"
-        && entry["completion_target"].as_str().unwrap_or("draft_pr") == "draft_pr"
+        && matches!(
+            entry["completion_target"].as_str().unwrap_or("draft_pr"),
+            "draft_pr" | "merge"
+        )
         && result["pr"]["state"] == "OPEN"
         && result["workerError"].is_null()
         && result["prError"].is_null()
     {
-        let assessment = assess_draft(
+        let assessment = assess_open_pr(
             &worker,
             record.as_ref().unwrap_or(&Value::Null),
             &result["pr"],
@@ -655,6 +675,7 @@ pub(crate) fn observe(
             } else {
                 &Value::Null
             },
+            entry["completion_target"] == "merge",
         );
         merge(&mut result, &assessment);
     } else if record.as_ref().is_some_and(ci_wait_only)
@@ -730,6 +751,9 @@ mod tests {
 
     #[test]
     fn draft_completion_requires_current_ci_and_review() {
+        let assess_draft = |worker: &Value, record: &Value, pr: &Value, review: &Value| {
+            assess_open_pr(worker, record, pr, review, false)
+        };
         let worker = json!({"turn":"completed","completionTarget":"draft_pr","thread":"worker"});
         let record = json!({"outcome":"completed","commit":"head","tests":{"status":"passed","evidence":"checks"}});
         let pr = json!({"head":"head","ciState":"success","unresolvedThreads":0});
@@ -748,6 +772,29 @@ mod tests {
             assess_draft(&worker, &record, &pr, &Value::Null)["completion"],
             "unknown"
         );
+        let mut waiting = record;
+        for reason in ["完了を待っています", "チェック集計中", "実行中"] {
+            merge(
+                &mut waiting,
+                &json!({"outcome":"stopped","waitFor":"ci","reason":reason}),
+            );
+            assert_eq!(
+                assess_draft(&worker, &waiting, &pr, &review)["completion"],
+                "verified"
+            );
+        }
+        for blocker in [
+            json!({"unresolvedThreads":1}),
+            json!({"reviewDecision":"CHANGES_REQUESTED"}),
+            json!({"ciState":"failure"}),
+        ] {
+            let mut blocked = pr.clone();
+            merge(&mut blocked, &blocker);
+            assert_eq!(
+                assess_draft(&worker, &waiting, &blocked, &review)["completion"],
+                "stopped"
+            );
+        }
         let blocked = json!({"outcome":"stopped","reason":"CI失敗の修正と照合を保留"});
         assert_eq!(
             assess_draft(&worker, &blocked, &pr, &review)["completion"],
