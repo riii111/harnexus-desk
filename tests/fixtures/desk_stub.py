@@ -36,6 +36,12 @@ elif name == "harnexus-crew" and args[:2] == ["state", "--request"]:
     request = json.loads(Path(args[2]).read_text())
     emit({"kind": "launch", "taskId": request["taskId"], "workerThreadId": "fixture-worker"})
 elif name == "gh-loupe" and args[:2] == ["pr", "overview"]:
+    if (root / "pause-once").exists():
+        (root / "pause-once").rename(root / "paused")
+        for _ in range(200):
+            if not (root / "paused").exists():
+                break
+            time.sleep(0.05)
     url = args[2]
     emit({"data": {"pullRequest": {
         "url": url, "headRefOid": head, "baseRefOid": "b"*40, "state": config.get("prState", "OPEN"),

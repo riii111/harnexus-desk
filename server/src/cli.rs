@@ -509,10 +509,10 @@ fn assess(
         let old: Value = serde_json::from_str(string(&old["data"]))?;
         merge(&mut merged, &old)?;
     }
-    if record.get("outcome").is_some()
-        && record.get("waitFor").is_none()
-        && merged.get("waitFor").is_some()
-    {
+    if record.get("commit").is_some() && record["commit"] != merged["commit"] {
+        merged["tests"] = Value::Null;
+    }
+    if record.get("outcome").is_some() && merged.get("waitFor").is_some() {
         merged["waitFor"] = Value::Null;
     }
     merge(&mut merged, &record)?;

@@ -772,8 +772,8 @@ mod tests {
             assess_draft(&worker, &record, &pr, &Value::Null)["completion"],
             "unknown"
         );
+        let mut waiting = record;
         for reason in ["完了を待っています", "チェック集計中", "実行中"] {
-            let mut waiting = record.clone();
             merge(
                 &mut waiting,
                 &json!({"outcome":"stopped","waitFor":"ci","reason":reason}),
@@ -782,18 +782,18 @@ mod tests {
                 assess_draft(&worker, &waiting, &pr, &review)["completion"],
                 "verified"
             );
-            for blocker in [
-                json!({"unresolvedThreads":1}),
-                json!({"reviewDecision":"CHANGES_REQUESTED"}),
-                json!({"ciState":"failure"}),
-            ] {
-                let mut blocked = pr.clone();
-                merge(&mut blocked, &blocker);
-                assert_eq!(
-                    assess_draft(&worker, &waiting, &blocked, &review)["completion"],
-                    "stopped"
-                );
-            }
+        }
+        for blocker in [
+            json!({"unresolvedThreads":1}),
+            json!({"reviewDecision":"CHANGES_REQUESTED"}),
+            json!({"ciState":"failure"}),
+        ] {
+            let mut blocked = pr.clone();
+            merge(&mut blocked, &blocker);
+            assert_eq!(
+                assess_draft(&worker, &waiting, &blocked, &review)["completion"],
+                "stopped"
+            );
         }
         let blocked = json!({"outcome":"stopped","reason":"CI失敗の修正と照合を保留"});
         assert_eq!(

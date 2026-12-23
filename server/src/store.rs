@@ -376,13 +376,6 @@ pub(crate) fn mark(db: &Connection, id: &str, state: &str) -> Result<bool> {
     )? > 0)
 }
 
-pub(crate) fn snapshot(db: &mut Connection, item: &str, data: &Value, checked: &str) -> Result<()> {
-    let tx = db.transaction()?;
-    save_snapshot(&tx, item, data, checked)?;
-    tx.commit()?;
-    Ok(())
-}
-
 pub(crate) fn save_snapshot(
     tx: &rusqlite::Transaction<'_>,
     item: &str,

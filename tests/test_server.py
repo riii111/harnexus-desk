@@ -272,11 +272,23 @@ console.log(describe(state,state.items[0]).column);"""
         settings.update(prState="OPEN", draft=True, reason="担当が確認を依頼")
         config.write_text(json.dumps(settings))
         self.assertEqual(self.refresh_observation()["completion"], "stopped")
-        def assess():
-            return json.loads(self.cli("assess", self.key, "fixture-worker", "fixture-turn",
-                                       body=json.dumps({"outcome": "completed", "questions": []})))
 
+        def assess(**fields):
+            return json.loads(self.cli("assess", self.key, "fixture-worker", "fixture-turn",
+                                       body=json.dumps({"outcome": "completed", "questions": [], **fields})))
+
+        (self.root / "pause-once").touch()
+        self.assertEqual(self.request("refresh", "{}")[0], 200)
+        paused = self.root / "paused"
+        for _ in range(100):
+            if paused.exists():
+                break
+            time.sleep(0.05)
+        self.assertTrue(paused.exists())
         self.assertEqual(assess()["completion"], "verified")
+        self.assertEqual(column(), "done")
+        paused.unlink()
+        self.assertEqual(self.wait_for_refresh()["completion"], "verified")
         self.assertEqual(column(), "done")
         self.assertEqual(self.refresh_observation()["completion"], "verified")
         self.assertEqual(column(), "done")
@@ -286,8 +298,17 @@ console.log(describe(state,state.items[0]).column);"""
         self.assertNotEqual(column(), "done")
         self.assertNotIn("testEvidence", self.refresh_observation())
 
+        review_file = self.root / "state"
+        review_file.write_text(json.dumps(dict(json.loads(review_file.read_text()), head=settings["head"])))
+        self.assertEqual(assess(commit=settings["head"])["completion"], "unknown")
+        self.assertEqual(self.refresh_observation()["completion"], "unknown")
+        self.assertNotEqual(column(), "done")
+
     def refresh_observation(self):
         self.assertEqual(self.request("refresh", "{}")[0], 200)
+        return self.wait_for_refresh()
+
+    def wait_for_refresh(self):
         for _ in range(100):
             state = json.loads(self.request("state")[1])
             if not state["refreshing"]:
