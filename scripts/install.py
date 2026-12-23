@@ -68,7 +68,11 @@ def install(repo, root, bin_dir):
         # 同名の独自コマンドを残すため、配布したランチャーと一致する場合だけ撤去する。
         previous = bin_dir / "harnexus-desk-morning-report"
         if previous.is_file() and not previous.is_symlink():
-            if hashlib.sha256(previous.read_bytes()).hexdigest() == PREVIOUS_LAUNCHER_SHA256:
+            try:
+                contents = previous.read_bytes()
+            except (PermissionError, FileNotFoundError):
+                return
+            if hashlib.sha256(contents).hexdigest() == PREVIOUS_LAUNCHER_SHA256:
                 previous.unlink()
 
 

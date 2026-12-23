@@ -86,8 +86,11 @@ pathlib.Path({str(home / 'built')!r}).write_bytes(page)
             self.assertTrue((first / "harnexus-desk").is_file())
 
             previous.write_text("custom")
-            subprocess.run(cmd, env=env, check=True)
-            self.assertEqual(previous.read_text(), "custom")
+            for mode in (0o755, 0o111):
+                previous.chmod(mode)
+                subprocess.run(cmd, env=env, check=True)
+                previous.chmod(0o755)
+                self.assertEqual(previous.read_text(), "custom")
 
     def test_launch_command_default_data_and_missing_install(self):
         with tempfile.TemporaryDirectory() as tmp:
