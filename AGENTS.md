@@ -2,8 +2,8 @@
 
 ## 画面の変更
 
-朝報と夕方の予定画面は `frontend/src` で編集する。
-変更後は `frontend` で `npm run generate:live` を実行し、生成した `server/static/morning.html` と `server/static/picker.html` の変更もコミットする。
+作業報告と夕方の予定画面は `frontend/src` で編集する。
+変更後は `frontend` で `npm run generate:live` を実行し、生成した `server/static/report.html` と `server/static/picker.html` の変更もコミットする。
 CI でビルド結果と配布用 HTML の一致を検査する。
 
 ## 検証
@@ -26,8 +26,7 @@ npx --no-install playwright install chromium
 npm test
 ```
 
-実案件の朝報を起動すると担当の状態照会や統括役への通知が発生することがある。
-テストでは一時台帳と模擬の送信先を使う。
+テストでは一時ディレクトリと模擬の Crew を使う。
 
 ## 依存関係の更新
 

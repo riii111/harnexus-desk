@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -62,21 +63,33 @@ class CommonReportTest(unittest.TestCase):
         self.assertEqual(self.post("mark-read", {"target": target, "revision": revision}), 200)
         self.stop()
         self.start()
-        self.assertEqual(self.state()["legacy"]["seen"], [{"target": target, "revision": revision}])
+        self.assertEqual(self.state()["seen"], [{"target": target, "revision": revision}])
         original = json.loads(self.report.read_text())
         other = json.loads(self.report.read_text())
         other["tasks"][0]["identity"]["parentThreadId"] = "other-parent"
         self.report.write_text(json.dumps(other))
-        self.assertEqual(self.state()["legacy"]["seen"], [])
+        self.assertEqual(self.state()["seen"], [])
         self.report.write_text(json.dumps({"version": 1, "tasks": []}))
-        self.assertEqual(self.state()["legacy"]["seen"], [])
+        self.assertEqual(self.state()["seen"], [])
         self.report.write_text(json.dumps(original))
-        self.assertEqual(self.state()["legacy"]["seen"], [{"target": target, "revision": revision}])
+        self.assertEqual(self.state()["seen"], [{"target": target, "revision": revision}])
         updated = json.loads(self.report.read_text())
         updated["tasks"][0]["updatedAt"] = "2026-01-03T00:00:00Z"
         self.report.write_text(json.dumps(updated))
         self.assertNotEqual(self.state()["commonReport"]["tasks"][0]["revision"], revision)
         self.assertEqual(self.post("mark-read", {"target": target, "revision": revision}), 409)
+
+    def test_existing_drafts_are_untouched_and_not_exposed(self):
+        directory = self.root / "runs"
+        directory.mkdir()
+        db = sqlite3.connect(directory / "report.sqlite3")
+        self.addCleanup(db.close)
+        with db:
+            db.execute("CREATE TABLE common_response_drafts(body TEXT)")
+            db.execute("INSERT INTO common_response_drafts VALUES ('saved')")
+        self.assertEqual(set(self.state()), {"commonReport", "seen"})
+        self.assertEqual(self.post("response-send", {}), 403)
+        self.assertEqual(db.execute("SELECT body FROM common_response_drafts").fetchall(), [("saved",)])
 
     def test_revision_tracks_task_content_not_input_key_order_or_other_tasks(self):
         original = json.loads(self.report.read_text())

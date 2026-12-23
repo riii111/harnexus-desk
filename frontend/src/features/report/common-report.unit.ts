@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { project, taskKey, type CommonTask } from "./common-report.ts";
+import type { CommonTask } from "../../shared/api/report.ts";
+import { project, taskKey } from "./common-report.ts";
 import { describe } from "./report.ts";
 
 const task: CommonTask = {
@@ -26,7 +27,7 @@ test("parent-only work is shown without an issue and does not infer verification
 
   assert.equal(state.items[0].key, taskKey(task.identity));
   assert.equal(describe(state, state.items[0]).column, "work");
-  assert.notEqual(state.items[0].observation?.completion, "verified");
+  assert.equal(state.items[0].completion.verified, false);
 });
 
 test("questions take priority and multiple PRs remain in the graph", () => {
@@ -80,33 +81,6 @@ test("a merged PR does not turn an unverified common report into a verified outc
   assert.notEqual(describe(state, state.items[0]).column, "done");
 });
 
-test("common and morning observations agree on the next lane for equivalent inputs", () => {
-  const common = project({
-    version: 1,
-    tasks: [
-      {
-        ...task,
-        nextActor: "none",
-        completion: { target: "research", claimed: "完了", verified: true },
-      },
-    ],
-  });
-  const item = common.items[0];
-  const legacyItem = {
-    key: "manual:example",
-    group: item.group,
-    title: item.title,
-    observation: {
-      worker: { thread: "worker", turnId: "turn", status: "idle" },
-      question: null,
-      completion: "verified",
-    },
-  };
-  const legacy = { ...common, readOnly: false, items: [legacyItem] };
-
-  assert.equal(describe(common, item).column, describe(legacy, legacyItem).column);
-});
-
 test("an unrecognized snapshot URL cannot replace the validated PR URL", () => {
   const first = "https://github.com/a/b/pull/1";
   const second = "https://github.com/a/b/pull/2";
@@ -123,8 +97,11 @@ test("an unrecognized snapshot URL cannot replace the validated PR URL", () => {
     ],
   });
 
-  assert.equal(state.items[0].observation?.pr?.url, first);
-  assert.deepEqual(state.items[0].common?.pullRequests, [first, second]);
+  assert.equal(state.items[0].pulls[0].url, first);
+  assert.deepEqual(
+    state.items[0].pullRequests.map((pr) => pr.url),
+    [first, second],
+  );
   assert.deepEqual(
     state.prGraph?.map((entry) => entry.url),
     [first, second],
@@ -203,22 +180,20 @@ test("the next actor distinguishes person and coordinator work without a questio
   }
 });
 
-test("coverage and unmatched old selections remain visible when no tasks are returned", () => {
+test("coverage remains visible when no tasks are returned", () => {
   const state = project({
     version: 1,
     tasks: [],
     coverage: {
       parentTasks: "unknown",
-      legacyUnmatched: [{ reportThread: "old", item: "manual:unmatched" }],
     },
   });
 
   assert.equal(state.items.length, 0);
   assert.match(state.warnings?.join(" ") || "", /全体は未確認/);
-  assert.match(state.warnings?.join(" ") || "", /manual:unmatched.*旧画面/);
 });
 
-test("common and morning views agree for equivalent waiting and verified observations", () => {
+test("next actor and lane reflect waiting and verified observations", () => {
   for (const scenario of [
     { actor: "person", verified: false, question: "選ぶ", column: "self" },
     { actor: "none", verified: true, question: null, column: "done" },
@@ -244,33 +219,9 @@ test("common and morning views agree for equivalent waiting and verified observa
         },
       ],
     });
-    const oldItem = {
-      key: "old",
-      group: "案件",
-      title: "調査",
-      observation: {
-        worker: { thread: "w", turnId: "turn", status: "idle" },
-        question: scenario.question,
-        completion: scenario.verified ? "verified" : "unknown",
-      },
-    };
-    const oldQuestions = questions.map((data) => ({
-      id: data.id,
-      item: "old",
-      worker: "w",
-      turn: "turn",
-      state: "open",
-      data,
-    }));
-    const old = { ...common, readOnly: false, items: [oldItem], questions: oldQuestions };
 
-    assert.equal(common.items[0].common?.nextActor, scenario.actor === "person" ? "本人" : "なし");
-    assert.match(
-      common.items[0].observation?.worker?.report || "",
-      new RegExp(`次の担当: ${scenario.actor === "person" ? "本人" : "なし"}`),
-    );
+    assert.equal(common.items[0].actor, scenario.actor === "person" ? "本人" : "なし");
     assert.equal(describe(common, common.items[0]).column, scenario.column);
-    assert.equal(describe(old, oldItem).column, scenario.column);
   }
 });
 
@@ -288,7 +239,6 @@ test("unverified research without a blocker remains pending rather than stopped"
   });
   const row = describe(state, state.items[0]);
 
-  assert.equal(row.item.observation?.completion, "unknown");
   assert.equal(row.column, "work");
   assert.equal(row.priority[0], "統括確認待ち");
 

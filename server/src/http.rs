@@ -1,23 +1,22 @@
 use std::collections::HashSet;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{App, RUNTIME};
+use crate::RUNTIME;
 use anyhow::{Context, Result, ensure};
 use axum::{
-    Json, Router,
-    body::to_bytes,
-    extract::{Request, State},
+    Router,
+    extract::Request,
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{Html, IntoResponse, Response},
 };
 use regex::Regex;
-use serde_json::{Value, json};
-use tokio::{net::TcpListener, sync::Notify, task::spawn_blocking};
+use serde_json::Value;
+use tokio::{net::TcpListener, sync::Notify};
 use uuid::Uuid;
 
 pub(crate) fn token() -> String {
@@ -142,111 +141,10 @@ pub(crate) fn picker(path: &Path) -> Result<()> {
     })
 }
 
-#[derive(Clone)]
-struct Report {
-    app: App,
-    host: String,
-    prefix: String,
-}
-
-fn error(status: StatusCode, message: &str) -> Response {
-    (status, Json(json!({"error":message}))).into_response()
-}
-
-async fn handle(State(report): State<Report>, req: Request) -> Response {
-    let denied = || error(StatusCode::FORBIDDEN, "アクセスできません");
-    let missing = || error(StatusCode::NOT_FOUND, "見つかりません");
-    if !exactly(req.headers(), header::HOST, &report.host) {
-        return denied();
-    }
-
-    let uri = req.uri().to_string();
-    let Some(name) = uri.strip_prefix(&report.prefix) else {
-        return if req.method() == Method::POST {
-            denied()
-        } else {
-            missing()
-        };
-    };
-    let app = report.app;
-    if req.method() == Method::GET {
-        return match name {
-            "" => Html(include_str!("../static/morning.html")).into_response(),
-            "state" => match spawn_blocking(move || app.state()).await {
-                Ok(Ok(state)) => Json(state).into_response(),
-                _ => error(StatusCode::SERVICE_UNAVAILABLE, "報告を読み取れません"),
-            },
-            _ => missing(),
-        };
-    }
-
-    if req.method() != Method::POST
-        || !exactly(
-            req.headers(),
-            header::ORIGIN,
-            &format!("http://{}", report.host),
-        )
-        || !exactly(req.headers(), header::CONTENT_TYPE, "application/json")
-    {
-        return denied();
-    }
-
-    let invalid = || error(StatusCode::CONFLICT, "入力を確認してください");
-    let Ok(bytes) = to_bytes(req.into_body(), 32768).await else {
-        return invalid();
-    };
-    let Ok(data @ Value::Object(_)) = serde_json::from_slice(&bytes) else {
-        return invalid();
-    };
-    let name = name.to_owned();
-
-    match spawn_blocking(move || app.action(&name, &data)).await {
-        Ok(Ok(result)) => Json(result).into_response(),
-        Ok(Err(e)) if e.is::<rusqlite::Error>() => invalid(),
-        Ok(Err(e)) if !e.is::<io::Error>() => error(StatusCode::CONFLICT, &e.to_string()),
-        _ => error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "担当または対象版を取得できません",
-        ),
-    }
-}
-
-pub(crate) fn serve(app: App, metadata: &Path) -> Result<()> {
-    RUNTIME.block_on(async {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-        let host = listener.local_addr()?.to_string();
-        let prefix = format!("{}/", token());
-        let url = format!("http://{host}{prefix}");
-        let file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(metadata)?;
-
-        serde_json::to_writer(
-            file,
-            &json!({"url":url,"report":app.report_path,"pid":std::process::id()}),
-        )?;
-
-        app.refresh(true);
-        let router = Router::new()
-            .fallback(handle)
-            .with_state(Report { app, host, prefix })
-            .layer(axum::middleware::map_response(|response: Response| async {
-                secure(response)
-            }));
-
-        announce(&url)?;
-        axum::serve(listener, router).await?;
-
-        Ok(())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn picker_orders_and_escapes_plan() -> Result<()> {

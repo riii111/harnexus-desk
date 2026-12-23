@@ -1,12 +1,14 @@
 """Build a committed revision and atomically switch both Desk commands."""
 
+import hashlib
 import os
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-COMMANDS = ("harnexus-desk-morning-report", "harnexus-desk-dispatch-picker")
+PREVIOUS_LAUNCHER_SHA256 = "9cda38838e690c7a0f8aa6ed3704a722621baf6e812018bc55c4dea1d57403df"
+COMMANDS = ("harnexus-desk", "harnexus-desk-dispatch-picker")
 
 
 def install(repo, root, bin_dir):
@@ -40,11 +42,10 @@ def install(repo, root, bin_dir):
         app = stage / "server"
         app.mkdir()
         shutil.copy2(build / "release/harnexus-desk", app / "harnexus-desk")
-        subprocess.run([app / "harnexus-desk", "morning", "--help"], check=True,
+        subprocess.run([app / "harnexus-desk", "report", "--help"], check=True,
                        stdout=subprocess.DEVNULL)
 
-        for entry in ("morning-report.py", "dispatch-picker.py"):
-            (app / entry).write_bytes(entrypoint)
+        (app / "dispatch-picker.py").write_bytes(entrypoint)
 
         bin_dir.mkdir(parents=True, exist_ok=True)
         for command in COMMANDS:
@@ -63,6 +64,16 @@ def install(repo, root, bin_dir):
         link.symlink_to(release.name, target_is_directory=True)
         app.rename(release)
         link.replace(root / "current")
+
+        # 同名の独自コマンドを残すため、配布したランチャーと一致する場合だけ撤去する。
+        previous = bin_dir / "harnexus-desk-morning-report"
+        if previous.is_file() and not previous.is_symlink():
+            try:
+                contents = previous.read_bytes()
+            except (PermissionError, FileNotFoundError):
+                return
+            if hashlib.sha256(contents).hexdigest() == PREVIOUS_LAUNCHER_SHA256:
+                previous.unlink()
 
 
 if __name__ == "__main__":
