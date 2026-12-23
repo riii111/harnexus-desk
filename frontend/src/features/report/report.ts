@@ -1,66 +1,103 @@
-import type { Item, Pull, Report } from "../../shared/api/report.ts";
+import type { Item, Report } from "../../shared/api/report.ts";
+import { prGraphRelations, prStatus } from "../../shared/lib/pr-graph.ts";
 
 export const columns: [string, string][] = [
-  ["self", "待ち"],
-  ["work", "対応中"],
-  ["stopped", "停止"],
-  ["ci", "マージ待ち"],
+  ["self", "要対応"],
+  ["work", "進行中"],
+  ["merge", "マージ可能"],
   ["done", "完了"],
 ];
 
-function failedCi(pull: Pull) {
-  return pull.ci?.includes("CI失敗");
-}
-
-function readyToMerge(pull: Pull) {
-  return (
-    pull.state === "OPEN" &&
-    !pull.draft &&
-    !!pull.ci &&
-    !pull.ciStale &&
-    !/未取得|未確認|未完了|キャンセル|失敗/.test(pull.ci) &&
-    pull.merge !== "DIRTY"
-  );
-}
-
-export function describe(state: Report, item: Item) {
+export function describe(state: Report, item: Item, relations = prGraphRelations(state.prGraph)) {
   const { pulls, questions, nextActor, blocker, completion } = item;
   const pendingPulls = pulls.filter((p) => p.state !== "MERGED");
   const conflict = pendingPulls.some((p) => p.merge === "DIRTY");
-  const ciFailure = pendingPulls.find(failedCi);
+  const ciFailure = pendingPulls.find((p) => p.ci?.includes("CI失敗"));
   const unread = !state.seen.some(
     (seen) => seen.target === item.key && seen.revision === item.revision,
   );
   const personal = questions.filter((q) => q.recipient === "person");
   const active = nextActor === "worker" || nextActor === "coordinator";
 
-  function classify() {
-    if (personal.length || (!questions.length && nextActor === "person")) return "self";
-    if (active) return "work";
-    if (!completion.verified && blocker) return "stopped";
-    if (questions.length) return "work";
-    if (completion.verified && !conflict && !ciFailure) return "done";
-    if (!pulls.length) return "work";
+  const decision = personal.find((q) => q.kind === "decision");
+  const pending = item.pullRequests.filter((entry) => entry.snapshot?.state !== "MERGED");
+  const statuses = pending.map((entry) => prStatus(entry, relations));
+  const failed =
+    conflict ||
+    ciFailure ||
+    statuses.some((s) => s.ci === "failure" || s.review === "CHANGES_REQUESTED");
+  const uncertain = item.pullRequests.some(
+    (entry) =>
+      entry.stale || entry.error || (entry.snapshot?.state !== "MERGED" && entry.snapshot?.ciStale),
+  );
+  const openWaiting =
+    completion.verified &&
+    completion.target === "draft_pr" &&
+    pending.length > 0 &&
+    !uncertain &&
+    !failed &&
+    !blocker &&
+    pending.every(
+      (entry) =>
+        !entry.snapshot?.unresolvedThreads &&
+        (!entry.snapshot?.ci || entry.snapshot.ci === "CI成功"),
+    ) &&
+    statuses.every((s) => s.state === "Draft" && s.ci !== "pending" && s.ci !== "unknown");
+  const ready =
+    pending.length > 0 &&
+    !uncertain &&
+    !failed &&
+    pending.every((entry) => !entry.snapshot?.ci || entry.snapshot.ci === "CI成功") &&
+    statuses.every((s) => s.candidate && s.review === "APPROVED");
 
-    return pendingPulls.length && pendingPulls.every(readyToMerge) ? "ci" : "stopped";
+  function classify(): [string, string, boolean] {
+    if (decision) return ["self", "判断待ち", false];
+    if (personal.length) return ["self", "操作依頼", false];
+    if (active || questions.length) return ["work", "進行中", false];
+    if (openWaiting) return ["self", "Open待ち", false];
+    if (nextActor === "person") return ["self", "操作依頼", false];
+    if (
+      blocker ||
+      failed ||
+      uncertain ||
+      statuses.some((s) => s.state === "Closed" || s.state === "未確認")
+    ) {
+      return ["self", "要確認", true];
+    }
+    if (ready) return ["merge", "マージ可能", false];
+    if (pending.length) {
+      if (statuses.some((s) => s.state === "Draft") && completion.verified) {
+        return ["self", "要確認", true];
+      }
+
+      return ["work", "進行中", false];
+    }
+    if (completion.verified) return ["done", "完了", false];
+
+    return ["work", "統括確認待ち", false];
   }
 
-  const column = classify();
+  const [column, label, warning] = classify();
+  const priority: [string, boolean] = [label, warning];
+  const prLabels = statuses.map((s, index) => {
+    const entry = pending[index];
+    const prefix = pulls.length > 1 ? "#" + entry.url.split("/").pop() + " " : "";
+    if (entry.error || entry.stale) return prefix + "PR未確認";
+    if (s.state !== "Open") return prefix + s.state;
+    if (entry.snapshot?.draft !== false) return prefix + "Draft状態未確認";
+    const review =
+      s.review === "APPROVED"
+        ? "承認済み"
+        : s.review === "CHANGES_REQUESTED"
+          ? "変更依頼"
+          : s.review === "REVIEW_REQUIRED"
+            ? "レビュー待ち"
+            : "レビュー未確認";
 
-  function priorityStatus(): [string, boolean] {
-    if (column === "self") {
-      return [personal[0]?.kind === "decision" ? "判断待ち" : "操作依頼", false];
-    }
-    if (column === "stopped") return ["停止", true];
-    if (conflict) return ["競合", true];
-    if (ciFailure) return [(ciFailure.ciStale ? "前回確認: " : "") + "CI失敗", true];
-    if (column === "work") {
-      return [active || completion.verified ? "対応中" : "統括確認待ち", false];
-    }
+    const reason = s.blockers.find((reason) => reason !== review);
 
-    return [column === "ci" ? "マージ待ち" : "完了", false];
-  }
-
+    return [prefix + "Open", review, reason].filter(Boolean).join(" · ");
+  });
   const parts: string[] = [];
   for (const p of pulls) {
     const prParts = [];
@@ -75,10 +112,11 @@ export function describe(state: Report, item: Item) {
   if (active) parts.push(item.actor + "が対応中");
 
   function summary() {
-    if (personal.length) return personal[0].text;
+    if (personal.length) return (decision ?? personal[0]).text;
     if (questions.length) return "統括役の振り分け待ち";
-    if (column === "self") return blocker || "本人の操作が必要です";
-    if (column === "ci") {
+    if (label === "Open待ち") return "Draftを確認し、Ready for reviewに変更してください";
+    if (column === "self") return blocker || item.progress;
+    if (column === "merge") {
       return pendingPulls
         .map((p) => (pendingPulls.length > 1 ? `PR #${p.url.split("/").pop()}: ${p.ci}` : p.ci))
         .join(" · ");
@@ -90,7 +128,8 @@ export function describe(state: Report, item: Item) {
   return {
     item,
     column,
-    priority: priorityStatus(),
+    priority,
+    prLabels,
     status: parts.join(" · "),
     unread,
     summary: summary(),

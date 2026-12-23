@@ -163,7 +163,7 @@ select {
 }
 .board {
   display: grid;
-  grid-template-columns: repeat(5, minmax(225px, 1fr));
+  grid-template-columns: repeat(4, minmax(225px, 1fr));
   overflow: auto;
   gap: 16px;
   flex: 1;

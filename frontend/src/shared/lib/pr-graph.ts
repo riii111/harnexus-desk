@@ -1,4 +1,4 @@
-import type { PrGraphEntry } from "../../shared/api/report.ts";
+import type { PrGraphEntry } from "../api/report.ts";
 
 export function prGraphRelations(entries: PrGraphEntry[]) {
   const byUrl = new Map(entries.map((entry) => [entry.url.toLowerCase(), entry]));

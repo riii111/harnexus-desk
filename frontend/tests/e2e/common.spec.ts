@@ -121,6 +121,12 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await page.goto(url);
     const card = page.getByRole("button", { name: "依存関係の調査の詳細を開く" });
 
+    await expect(page.locator(".lane h2")).toHaveText([
+      /^要対応/,
+      /^進行中/,
+      /^マージ可能/,
+      /^完了/,
+    ]);
     await expect(card).toContainText("判断待ち");
     await expect(card.getByLabel("未読")).toBeVisible();
 

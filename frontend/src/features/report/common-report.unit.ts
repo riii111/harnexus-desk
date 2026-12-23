@@ -108,10 +108,20 @@ test("an unrecognized snapshot URL cannot replace the validated PR URL", () => {
   );
 });
 
+const approved = {
+  state: "OPEN",
+  draft: false,
+  ci: "CI成功",
+  ciState: "success",
+  reviewDecision: "APPROVED",
+  unresolvedThreads: 0,
+  merge: "CLEAN",
+};
+
 test("all PRs determine the lane and surface conflicts and CI failures regardless of order", () => {
   const ready = {
     url: "https://github.com/a/b/pull/1",
-    snapshot: { state: "OPEN", ci: "CI成功", merge: "CLEAN" },
+    snapshot: approved,
   };
   const failing = {
     url: "https://github.com/a/b/pull/2",
@@ -124,7 +134,7 @@ test("all PRs determine the lane and surface conflicts and CI failures regardles
     const state = project({ version: 1, tasks: [{ ...task, nextActor: "none", pullRequests }] });
     const row = describe(state, state.items[0]);
 
-    assert.equal(row.column, "stopped");
+    assert.equal(row.column, "self");
     assert.equal(row.conflict, true);
     assert.equal(row.ciFailure?.url, failing.url);
     assert.match(row.status, /CI失敗/);
@@ -139,15 +149,18 @@ test("merged PRs do not block a remaining mergeable PR or imply verification", (
   };
   const open = {
     url: "https://github.com/a/b/pull/2",
-    snapshot: { state: "OPEN", ci: "CI成功", merge: "CLEAN" },
+    snapshot: approved,
   };
-  const otherOpen = { ...merged, snapshot: { state: "OPEN", ci: "CI成功", merge: "CLEAN" } };
+  const otherOpen = {
+    ...merged,
+    snapshot: approved,
+  };
   const bothOpen = project({
     version: 1,
     tasks: [{ ...task, nextActor: "none", pullRequests: [otherOpen, open] }],
   });
 
-  assert.equal(describe(bothOpen, bothOpen.items[0]).column, "ci");
+  assert.equal(describe(bothOpen, bothOpen.items[0]).column, "merge");
 
   for (const pullRequests of [
     [merged, open],
@@ -156,7 +169,7 @@ test("merged PRs do not block a remaining mergeable PR or imply verification", (
     const state = project({ version: 1, tasks: [{ ...task, nextActor: "none", pullRequests }] });
     const row = describe(state, state.items[0]);
 
-    assert.equal(row.column, "ci");
+    assert.equal(row.column, "merge");
     assert.equal(row.summary, "CI成功");
     assert.equal(row.conflict, false);
     assert.equal(row.ciFailure, undefined);
@@ -166,7 +179,7 @@ test("merged PRs do not block a remaining mergeable PR or imply verification", (
     tasks: [{ ...task, nextActor: "none", pullRequests: [merged] }],
   });
 
-  assert.equal(describe(state, state.items[0]).column, "stopped");
+  assert.equal(describe(state, state.items[0]).column, "work");
 });
 
 test("the next actor distinguishes person and coordinator work without a question", () => {
@@ -247,5 +260,73 @@ test("unverified research without a blocker remains pending rather than stopped"
     tasks: [{ ...task, nextActor: "none", blocker: "担当が停止" }],
   });
 
-  assert.equal(describe(stopped, stopped.items[0]).column, "stopped");
+  assert.equal(describe(stopped, stopped.items[0]).column, "self");
+});
+
+test("a verified draft needs opening unless someone is still working or waiting for a decision", () => {
+  const draft: CommonTask = {
+    ...task,
+    nextActor: "none",
+    completion: { target: "draft_pr", verified: true, claimed: "作成済み" },
+    pullRequests: [
+      { url: "https://github.com/a/b/pull/1", snapshot: { state: "OPEN", draft: true } },
+    ],
+  };
+  const state = project({
+    version: 1,
+    tasks: [
+      draft,
+      { ...draft, nextActor: "worker" },
+      { ...draft, questions: [{ id: "q", kind: "decision", recipient: "person", text: "選ぶ" }] },
+    ],
+  });
+
+  assert.deepEqual(
+    state.items.map((item) => {
+      const row = describe(state, item);
+
+      return [row.column, row.priority[0]];
+    }),
+    [
+      ["self", "Open待ち"],
+      ["work", "進行中"],
+      ["self", "判断待ち"],
+    ],
+  );
+});
+
+test("Crew review evidence must match the current PR for merge readiness", () => {
+  const url = "https://github.com/a/b/pull/1";
+  const snapshot = { state: "OPEN", head: "abc", draft: false, merge: "CLEAN", ci: "CI成功" };
+  const pr = {
+    head: "abc",
+    state: "OPEN",
+    draft: false,
+    mergeState: "CLEAN",
+    reviewDecision: "APPROVED",
+    unresolvedThreads: 0,
+  };
+  for (const change of [
+    {},
+    { head: "old" },
+    { reviewDecision: "REVIEW_REQUIRED" },
+    { unresolvedThreads: 1 },
+  ]) {
+    const state = project({
+      version: 1,
+      tasks: [
+        {
+          ...task,
+          nextActor: "none",
+          pullRequests: [{ url, snapshot }],
+          observations: [{ url, observation: { pr: { ...pr, ...change } } }],
+        },
+      ],
+    });
+
+    assert.equal(
+      describe(state, state.items[0]).column,
+      Object.keys(change).length ? "work" : "merge",
+    );
+  }
 });
