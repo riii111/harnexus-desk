@@ -17,11 +17,26 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
   other.updatedAt = "2026-01-03T00:00:00Z";
   other.completion.target = "merge";
   other.completion.verified = true;
+  other.completion.reason = "対象版のマージを確認";
+  other.completion.evidence = [
+    {
+      url: "https://github.com/example/one/pull/1",
+      observation: { pr: { head: "abc123", state: "MERGED" } },
+    },
+  ];
   report.tasks.push(other);
   const unknownTime = structuredClone(report.tasks[0]);
   unknownTime.identity.taskId = "unknown-time";
   unknownTime.title = "時刻不明の調査";
   unknownTime.updatedAt = null;
+  unknownTime.completion.target = "research";
+  unknownTime.completion.reason = "親の評価がありません";
+  unknownTime.completion.evidence = {
+    result: { conclusion: "<img src=x onerror=alert(1)>", evidence: ["比較した"] },
+    assessment: null,
+  };
+  unknownTime.researchResult = unknownTime.completion.evidence.result;
+  unknownTime.coverage = { claims: "reported", questions: "reported", pullRequests: "incomplete" };
   report.tasks.push(unknownTime);
   const input = join(desk, "report.json");
 
@@ -87,6 +102,12 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await unknownCard.click();
 
     await expect(detail).toContainText("更新時刻: 不明");
+    await expect(detail).toContainText("照合理由: 親の評価がありません");
+    await expect(detail).toContainText("結論: <img src=x onerror=alert(1)>");
+    await expect(detail.locator("img")).toHaveCount(0);
+    await expect(detail.getByText("根拠: 比較した")).toHaveCount(1);
+    await expect(detail).toContainText("情報不足: PRは未確認");
+    await expect(detail).not.toContainText("情報不足: 担当の申告は未確認");
 
     await detail.getByRole("button", { name: "既読にする" }).click();
 
@@ -101,6 +122,8 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
 
     await expect(detail).toContainText("照合結果: 確認済み");
     await expect(detail).toContainText("到達目標: マージ");
+    await expect(detail).toContainText("照合理由: 対象版のマージを確認");
+    await expect(detail).toContainText("対象版: abc123");
     await expect(detail.locator("time")).toHaveAttribute("datetime", "2026-01-03T00:00:00Z");
 
     await page.keyboard.press("Escape");

@@ -109,6 +109,27 @@ fn validate_task(task: &Value) -> Result<()> {
         completion["target"] != "unknown" || completion["verified"] == false,
         "unknown target cannot be verified"
     );
+    ensure!(
+        completion
+            .get("reason")
+            .is_none_or(|v| v.is_null() || v.is_string()),
+        "invalid completion reason"
+    );
+    ensure!(
+        completion
+            .get("evidence")
+            .is_none_or(|v| v.is_null() || v.is_object() || v.is_array()),
+        "invalid completion evidence"
+    );
+    if let Some(result) = task.get("researchResult").filter(|v| !v.is_null()) {
+        text(result, "conclusion")?;
+        ensure!(
+            result["evidence"]
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_string)),
+            "invalid research evidence"
+        );
+    }
     if let Some(coverage) = task.get("coverage") {
         ensure!(
             coverage
@@ -537,6 +558,28 @@ mod tests {
         report["tasks"][0]["completion"]["verified"] = json!(false);
         validate(&report)?;
         report["tasks"][0]["completion"]["verified"] = json!(true);
+        assert!(validate(&report).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn goal_evidence_accepts_legacy_null_and_rejects_invalid_shapes() -> Result<()> {
+        let mut report: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/common-report/report.json"
+        ))?;
+        validate(&report)?;
+        report["tasks"][0]["researchResult"] = Value::Null;
+        report["tasks"][0]["completion"]["reason"] = Value::Null;
+        report["tasks"][0]["completion"]["evidence"] = Value::Null;
+        validate(&report)?;
+        report["tasks"][0]["researchResult"] = json!({"conclusion":"result","evidence":["source"]});
+        report["tasks"][0]["completion"]["reason"] = json!("unverified");
+        report["tasks"][0]["completion"]["evidence"] = json!({"assessment":null});
+        validate(&report)?;
+        report["tasks"][0]["researchResult"]["evidence"] = json!([42]);
+        assert!(validate(&report).is_err());
+        report["tasks"][0]["researchResult"] = Value::Null;
+        report["tasks"][0]["completion"]["evidence"] = json!("invalid");
         assert!(validate(&report).is_err());
         Ok(())
     }

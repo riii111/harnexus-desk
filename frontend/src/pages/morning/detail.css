@@ -140,3 +140,6 @@
 #detail p.warning {
   color: var(--red);
 }
+.evidence-fields {
+  margin-left: 1em;
+}
