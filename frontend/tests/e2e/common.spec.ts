@@ -49,10 +49,11 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     "--input",
     input,
   ]);
+  const closed = once(server, "close");
   try {
     const url = await Promise.race([
       once(server.stdout, "data").then(([data]) => String(data).trim()),
-      once(server, "close").then(([code]) => {
+      closed.then(([code]) => {
         throw new Error(`server exited ${code}`);
       }),
     ]);
@@ -152,9 +153,12 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await expect(detail).toContainText("照合結果: 未確認");
     expect(posts).toEqual(["mark-read", "mark-read"]);
   } finally {
-    server.kill();
+    if (server.exitCode === null && server.signalCode === null) {
+      server.kill();
+    }
 
-    await once(server, "close");
+    await closed;
+
     await rm(desk, { recursive: true, force: true });
   }
 });
@@ -170,10 +174,11 @@ test("isolated Crew output displays a parent-only research result as unverified"
     "--input",
     "../tests/fixtures/common-report/crew-research.json",
   ]);
+  const closed = once(server, "close");
   try {
     const url = await Promise.race([
       once(server.stdout, "data").then(([data]) => String(data).trim()),
-      once(server, "close").then(([code]) => {
+      closed.then(([code]) => {
         throw new Error(`server exited ${code}`);
       }),
     ]);
@@ -189,9 +194,12 @@ test("isolated Crew output displays a parent-only research result as unverified"
     await expect(detail).toContainText("親単独の調査には独立した評価がありません");
     await expect(detail).not.toContainText("情報不足: 担当の申告は未確認");
   } finally {
-    server.kill();
+    if (server.exitCode === null && server.signalCode === null) {
+      server.kill();
+    }
 
-    await once(server, "close");
+    await closed;
+
     await rm(desk, { recursive: true, force: true });
   }
 });
