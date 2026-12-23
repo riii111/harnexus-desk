@@ -39,6 +39,8 @@ class InstallTest(unittest.TestCase):
 import pathlib, sys
 assert sys.argv[1:5] == ["build", "--locked", "--release", "--target-dir"]
 assert pathlib.Path("Cargo.lock").is_file()
+assert pathlib.Path("server/tools/Cargo.toml").is_file()
+assert pathlib.Path("server/tools/spacing.rs").is_file()
 page = pathlib.Path("server/static/picker.html").read_bytes()
 if page == b"broken":
     raise SystemExit(1)

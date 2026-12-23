@@ -1,0 +1,18 @@
+[package]
+name = "desk-tools"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "3", features = ["full", "visit"] }
+
+[[example]]
+name = "spacing"
+path = "spacing.rs"
+test = true
+
+[lints]
+workspace = true
