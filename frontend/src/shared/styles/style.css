@@ -425,6 +425,8 @@ textarea {
 }
 .map {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   margin-bottom: 20px;
   border: 1px solid var(--line);
@@ -434,11 +436,12 @@ textarea {
 }
 .map .react-flow {
   background: var(--page);
+  flex: 1;
+  min-height: 0;
 }
 .legend {
-  position: absolute;
-  top: 12px;
-  left: 12px;
+  align-self: flex-start;
+  margin: 12px 12px 0;
   background: var(--panel);
   border-radius: 10px;
   padding: 10px 15px;
@@ -448,16 +451,18 @@ textarea {
 }
 .prnode {
   width: 232px;
-  height: 150px;
+  height: 210px;
   overflow: hidden;
   margin: 0;
   padding: 12px 16px;
 }
-.prnode strong {
+.prnode strong,
+.prnode small {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .prnode strong {
   margin: 8px 0 4px;
@@ -470,6 +475,30 @@ textarea {
 .prnode .react-flow__handle {
   opacity: 0;
 }
+.graph-section {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+  padding: 10px 16px;
+  font-size: 13px;
+  pointer-events: none;
+}
+.graph-section-name {
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: auto;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-section-progress {
+  flex: none;
+  white-space: nowrap;
+}
 .prnode {
   pointer-events: auto;
 }
@@ -480,7 +509,7 @@ textarea {
   --xy-background-color: var(--page);
 }
 .map {
-  padding: 0 20px;
+  padding: 0;
 }
 .graph-detail {
   position: absolute;
