@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::{net::TcpListener, sync::Mutex};
 
-use crate::{RUNTIME, common_store, http};
+use crate::{RUNTIME, common_response, common_store, http};
 
 #[derive(Parser)]
 struct Args {
@@ -31,6 +31,8 @@ struct Args {
     generation: Option<String>,
     #[arg(long, requires = "parent")]
     selection: Option<PathBuf>,
+    #[arg(long, requires = "parent")]
+    enable_responses: bool,
     #[arg(long, default_value_os_t = default_desk())]
     desk: PathBuf,
 }
@@ -316,6 +318,33 @@ struct CrewCache {
 }
 
 impl Source {
+    fn permits_target(&self, target: &str) -> bool {
+        let Ok(value) = serde_json::from_str::<Value>(target) else {
+            return false;
+        };
+        let Some(parts) = value.as_array() else {
+            return false;
+        };
+        if parts.len() != 3 {
+            return false;
+        }
+        match self {
+            Self::Crew {
+                parent,
+                generation,
+                selected,
+                ..
+            } => {
+                parts[0] == *parent
+                    && parts[1] == *generation
+                    && parts[2].as_str().is_some_and(|task| {
+                        selected.as_ref().is_none_or(|items| items.contains(task))
+                    })
+            }
+            Self::File(_) => false,
+        }
+    }
+
     async fn read(&self, fresh: bool) -> Result<Value> {
         match self {
             Self::File(path) => parse(&fs::read(path)?),
@@ -397,6 +426,7 @@ struct Server {
     desk: PathBuf,
     host: String,
     prefix: String,
+    responses_enabled: bool,
 }
 
 async fn handle(State(server): State<Server>, req: Request) -> Response {
@@ -407,6 +437,9 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
         return StatusCode::NOT_FOUND.into_response();
     };
     let name = name.to_owned();
+    if req.method() == Method::POST && name.starts_with("response-") {
+        return response_http(&server, &name, req).await;
+    }
     if req.method() == Method::POST && name == "mark-read" {
         if !http::exactly(
             req.headers(),
@@ -457,7 +490,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
                     )
                         .into_response()
                 },
-                |legacy| Json(json!({"commonReport":report,"legacy":legacy})).into_response(),
+                |legacy| Json(json!({"commonReport":report,"legacy":legacy,"responsesEnabled":server.responses_enabled})).into_response(),
             ),
             Err(_) => (
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -466,6 +499,175 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
                 .into_response(),
         },
         _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn response_http(server: &Server, name: &str, req: Request) -> Response {
+    if !server.responses_enabled
+        || !http::exactly(
+            req.headers(),
+            header::ORIGIN,
+            &format!("http://{}", server.host),
+        )
+        || !http::exactly(req.headers(), header::CONTENT_TYPE, "application/json")
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Ok(bytes) = to_bytes(req.into_body(), 2_000_000).await else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(data) = serde_json::from_slice::<Value>(&bytes) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let (Some(target), Some(revision)) = (data["target"].as_str(), data["revision"].as_str())
+    else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if !server.source.permits_target(target) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if name == "response-archive" {
+        return match common_store::archive_response_draft(
+            &server.desk,
+            target,
+            revision,
+            &data["snapshot"],
+            &data["response"],
+        ) {
+            Ok(()) => Json(json!({})).into_response(),
+            Err(_) => StatusCode::CONFLICT.into_response(),
+        };
+    }
+    let _guard = if matches!(name, "response-send" | "response-status" | "response-retry") {
+        let desk = server.desk.clone();
+        match tokio::task::spawn_blocking(move || common_store::response_lock(&desk)).await {
+            Ok(Ok(guard)) => Some(guard),
+            _ => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        }
+    } else {
+        None
+    };
+    if name == "response-status" {
+        return response_status(server, &data, target).await;
+    }
+    let Ok(report) = server.source.read(true).await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Some(task) = report["tasks"].as_array().and_then(|tasks| {
+        tasks.iter().find(|task| {
+            common_store::target_id(task).as_deref() == Some(target) && task["revision"] == revision
+        })
+    }) else {
+        return StatusCode::CONFLICT.into_response();
+    };
+    response_action(server, name, &data, target, task).await
+}
+
+async fn response_action(
+    server: &Server,
+    name: &str,
+    data: &Value,
+    target: &str,
+    task: &Value,
+) -> Response {
+    let unavailable = || StatusCode::SERVICE_UNAVAILABLE.into_response();
+    let conflict = || StatusCode::CONFLICT.into_response();
+    if name == "response-context" {
+        let snapshot = common_response::registration(task)
+            .await
+            .unwrap_or_else(|_| json!({"status":"unavailable"}));
+        return common_store::response_state(&server.desk, target).map_or_else(
+            |_| unavailable(),
+            |local| Json(json!({"snapshot":snapshot,"local":local})).into_response(),
+        );
+    }
+    let Ok(snapshot) = common_response::registration(task).await else {
+        return unavailable();
+    };
+    if snapshot["status"] != "registered" || data["snapshot"] != snapshot {
+        return conflict();
+    }
+    let previous = if name == "response-retry" {
+        let Some(id) = data["id"].as_str() else {
+            return conflict();
+        };
+        let Ok(wire) = common_store::retry_operation(&server.desk, target, id, &snapshot) else {
+            return conflict();
+        };
+        Some(wire)
+    } else {
+        None
+    };
+    let response = previous
+        .as_ref()
+        .map_or(&data["response"], |wire| &wire["response"])
+        .clone();
+    let Some((kind, question_id)) = common_response::response_kind(
+        &snapshot,
+        &response,
+        name == "response-draft",
+        name == "response-retry",
+    ) else {
+        return conflict();
+    };
+    if name == "response-draft" {
+        return common_store::save_response_draft(&server.desk, target, kind, question_id, data)
+            .map_or_else(
+                |_| conflict(),
+                |version| Json(json!({"version":version})).into_response(),
+            );
+    }
+    if !matches!(name, "response-send" | "response-retry") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Ok(fresh) = server.source.read(true).await else {
+        return unavailable();
+    };
+    if !fresh["tasks"].as_array().is_some_and(|tasks| {
+        tasks.iter().any(|current| {
+            common_store::target_id(current).as_deref() == Some(target)
+                && current["revision"] == task["revision"]
+        })
+    }) {
+        return conflict();
+    }
+    let id = previous
+        .as_ref()
+        .and_then(|wire| wire["eventId"].as_str())
+        .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
+    let wire = previous.unwrap_or_else(|| json!({"parentThreadId":snapshot["parentThreadId"],"generation":snapshot["generation"],"taskId":snapshot["taskId"],"workerThreadId":snapshot["workerThreadId"],"revision":snapshot["revision"],"reportRevision":snapshot["reportRevision"],"eventId":id,"response":response}));
+    if name == "response-retry" {
+        if common_store::begin_retry(&server.desk, target, &id).is_err() {
+            return conflict();
+        }
+    } else if common_store::reserve_response(&server.desk, target, kind, question_id, &wire)
+        .is_err()
+    {
+        return conflict();
+    }
+    let state = common_response::outcome("desk-send", &wire)
+        .await
+        .unwrap_or_else(|_| "unknown".into());
+    match common_store::set_response_state(&server.desk, target, &id, &state) {
+        Ok(()) => Json(json!({"state":state,"id":id})).into_response(),
+        Err(_) => unavailable(),
+    }
+}
+
+async fn response_status(server: &Server, data: &Value, target: &str) -> Response {
+    let Some(id) = data["id"].as_str() else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok((wire, _)) = common_store::response_operation(&server.desk, target, id) else {
+        return StatusCode::CONFLICT.into_response();
+    };
+    let input = json!({"parentThreadId":wire["parentThreadId"],"generation":wire["generation"],"eventId":id});
+    let state = common_response::outcome("desk-status", &input)
+        .await
+        .unwrap_or_else(|_| "unknown".into());
+    match common_store::set_response_state(&server.desk, target, id, &state) {
+        Ok(()) => Json(json!({"state":state})).into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }
 
@@ -528,6 +730,8 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                 desk: args.desk,
                 host,
                 prefix,
+                responses_enabled: args.enable_responses
+                    && std::env::var("HARNEXUS_CREW_DESK_SEND").is_ok_and(|value| value == "1"),
             })
             .layer(axum::middleware::map_response(|response: Response| async {
                 http::secure(response)

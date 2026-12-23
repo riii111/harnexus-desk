@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::fs::OpenOptions;
 use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -220,6 +222,246 @@ pub(crate) fn migrate(desk: &Path, report: &Value) -> Result<Value> {
 pub(crate) fn mark_read(desk: &Path, target: &str, revision: &str) -> Result<()> {
     let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
     db.execute("INSERT INTO common_seen VALUES (?,?) ON CONFLICT(target) DO UPDATE SET revision=excluded.revision", params![target, revision])?;
+    Ok(())
+}
+
+pub(crate) fn save_response_draft(
+    desk: &Path,
+    target: &str,
+    kind: &str,
+    question_id: &str,
+    input: &Value,
+) -> Result<u64> {
+    ensure!(
+        matches!(kind, "answer" | "consultation"),
+        "invalid draft kind"
+    );
+    ensure!(
+        (kind == "answer" && !question_id.is_empty())
+            || (kind == "consultation" && question_id.is_empty()),
+        "invalid question"
+    );
+    let snapshot = &input["snapshot"];
+    let body = &input["response"];
+    let revision = input["revision"].as_str().context("invalid revision")?;
+    let expected = input["expectedVersion"]
+        .as_u64()
+        .context("invalid draft version")?;
+    let expected_sql = i64::try_from(expected).context("invalid draft version")?;
+    ensure!(
+        expected < i64::MAX as u64 && snapshot.is_object() && body.is_object(),
+        "invalid draft"
+    );
+    let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
+    let changed = if expected == 0 {
+        db.execute(
+            "INSERT OR IGNORE INTO common_response_drafts VALUES (?,?,?,?,?,?,1)",
+            params![
+                target,
+                kind,
+                question_id,
+                revision,
+                snapshot.to_string(),
+                body.to_string()
+            ],
+        )?
+    } else {
+        db.execute("UPDATE common_response_drafts SET read_revision=?,snapshot=?,body=?,version=version+1 WHERE target=? AND kind=? AND question_id=? AND version=?", params![revision,snapshot.to_string(),body.to_string(),target,kind,question_id,expected_sql])?
+    };
+    ensure!(changed == 1, "draft changed");
+    Ok(expected + 1)
+}
+
+pub(crate) fn response_state(desk: &Path, target: &str) -> Result<Value> {
+    let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
+    let mut drafts = crate::rows(
+        &db,
+        "SELECT kind,question_id,read_revision,snapshot,body,version FROM common_response_drafts WHERE target=?",
+        [target],
+    )?;
+    for draft in &mut drafts {
+        for field in ["snapshot", "body"] {
+            draft[field] = serde_json::from_str(draft[field].as_str().context("invalid draft")?)?;
+        }
+    }
+    let mut operations = crate::rows(
+        &db,
+        "SELECT id,kind,question_id,state,wire FROM common_response_operations WHERE target=? ORDER BY rowid",
+        [target],
+    )?;
+    for operation in &mut operations {
+        let wire: Value =
+            serde_json::from_str(operation["wire"].as_str().context("invalid operation")?)?;
+        operation["response"] = wire["response"].clone();
+        operation["snapshotRevision"] = wire["revision"].clone();
+        operation
+            .as_object_mut()
+            .context("invalid operation")?
+            .remove("wire");
+    }
+    let mut archived = crate::rows(
+        &db,
+        "SELECT id,kind,question_id,read_revision,snapshot,body FROM common_response_archive WHERE target=? ORDER BY rowid",
+        [target],
+    )?;
+    for draft in &mut archived {
+        for field in ["snapshot", "body"] {
+            draft[field] =
+                serde_json::from_str(draft[field].as_str().context("invalid archived draft")?)?;
+        }
+    }
+    Ok(json!({"drafts":drafts,"operations":operations,"archived":archived}))
+}
+
+pub(crate) fn archive_response_draft(
+    desk: &Path,
+    target: &str,
+    revision: &str,
+    snapshot: &Value,
+    body: &Value,
+) -> Result<()> {
+    ensure!(snapshot.is_object() && body.is_object(), "invalid draft");
+    let (kind, question_id) = match body["kind"].as_str() {
+        Some("answer") if body.as_object().is_some_and(|fields| fields.len() == 3) => {
+            let id = body["questionId"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .context("invalid question")?;
+            ensure!(body["option"].is_string(), "invalid option");
+            ("answer", id)
+        }
+        Some("consultation")
+            if body.as_object().is_some_and(|fields| fields.len() == 2)
+                && body["text"]
+                    .as_str()
+                    .is_some_and(|s| s.trim().encode_utf16().count() <= 64_000) =>
+        {
+            ("consultation", "")
+        }
+        _ => anyhow::bail!("invalid draft"),
+    };
+    let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
+    db.execute(
+        "INSERT INTO common_response_archive VALUES (?,?,?,?,?,?,?)",
+        params![
+            uuid::Uuid::new_v4().to_string(),
+            target,
+            kind,
+            question_id,
+            revision,
+            snapshot.to_string(),
+            body.to_string()
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn reserve_response(
+    desk: &Path,
+    target: &str,
+    kind: &str,
+    question_id: &str,
+    wire: &Value,
+) -> Result<()> {
+    let mut db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let mut query = tx.prepare(
+        "SELECT kind,question_id,wire,state FROM common_response_operations WHERE target=?",
+    )?;
+    let mut rows = query.query([target])?;
+    while let Some(row) = rows.next()? {
+        let previous_kind: String = row.get(0)?;
+        let previous_question: String = row.get(1)?;
+        let previous_wire: String = row.get(2)?;
+        let previous_state: String = row.get(3)?;
+        let previous: Value = serde_json::from_str(&previous_wire)?;
+        let superseded = previous_state == "not_sent"
+            && previous_kind == "answer"
+            && kind == "answer"
+            && previous_question != question_id
+            && previous["revision"] != wire["revision"];
+        ensure!(
+            previous_state == "done" || superseded,
+            "existing operation must be reconciled"
+        );
+        let same_slot = previous_kind == kind && previous_question == question_id;
+        if same_slot {
+            ensure!(
+                previous_state == "done" && kind == "consultation",
+                "existing operation must be reconciled"
+            );
+            ensure!(
+                previous["response"] != wire["response"],
+                "consultation already delivered"
+            );
+        }
+    }
+    drop(rows);
+    drop(query);
+    let id = wire["eventId"].as_str().context("missing event id")?;
+    tx.execute(
+        "INSERT INTO common_response_operations VALUES (?,?,?,?,?,'pending')",
+        params![id, target, kind, question_id, wire.to_string()],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub(crate) fn response_operation(desk: &Path, target: &str, id: &str) -> Result<(Value, String)> {
+    let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
+    let (wire, state): (String, String) = db.query_row(
+        "SELECT wire,state FROM common_response_operations WHERE target=? AND id=?",
+        [target, id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok((serde_json::from_str(&wire)?, state))
+}
+
+pub(crate) fn retry_operation(
+    desk: &Path,
+    target: &str,
+    id: &str,
+    snapshot: &Value,
+) -> Result<Value> {
+    let (wire, state) = response_operation(desk, target, id)?;
+    ensure!(state == "not_sent", "operation cannot be retried");
+    for field in [
+        "parentThreadId",
+        "generation",
+        "taskId",
+        "workerThreadId",
+        "revision",
+        "reportRevision",
+    ] {
+        ensure!(wire[field] == snapshot[field], "snapshot changed");
+    }
+    Ok(wire)
+}
+
+pub(crate) fn set_response_state(desk: &Path, target: &str, id: &str, state: &str) -> Result<()> {
+    let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
+    ensure!(db.execute("UPDATE common_response_operations SET state=CASE WHEN state='done' THEN state ELSE ? END WHERE target=? AND id=?", [state,target,id])? == 1, "missing operation");
+    Ok(())
+}
+
+pub(crate) fn response_lock(desk: &Path) -> Result<Connection> {
+    let path = desk.join("runs/response-lock.sqlite3");
+    OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(&path)?;
+    let db = Connection::open(path)?;
+    db.busy_timeout(std::time::Duration::from_secs(60))?;
+    db.execute_batch("BEGIN IMMEDIATE")?;
+    Ok(db)
+}
+
+pub(crate) fn begin_retry(desk: &Path, target: &str, id: &str) -> Result<()> {
+    let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
+    ensure!(db.execute("UPDATE common_response_operations SET state='pending' WHERE target=? AND id=? AND state='not_sent'", [target,id])? == 1, "operation cannot be retried");
     Ok(())
 }
 
