@@ -14,13 +14,3 @@ export function useScrollPosition(positions: Map<string, number>, key: string) {
 
   return ref;
 }
-
-export function useModalDialog() {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useLayoutEffect(() => {
-    ref.current?.showModal();
-  }, []);
-
-  return ref;
-}

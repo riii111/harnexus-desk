@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-COMMANDS = ("harnexus-desk-morning-report", "harnexus-desk-dispatch-picker")
+COMMANDS = ("harnexus-desk", "harnexus-desk-dispatch-picker")
 
 
 def install(repo, root, bin_dir):
@@ -40,11 +40,10 @@ def install(repo, root, bin_dir):
         app = stage / "server"
         app.mkdir()
         shutil.copy2(build / "release/harnexus-desk", app / "harnexus-desk")
-        subprocess.run([app / "harnexus-desk", "morning", "--help"], check=True,
+        subprocess.run([app / "harnexus-desk", "report", "--help"], check=True,
                        stdout=subprocess.DEVNULL)
 
-        for entry in ("morning-report.py", "dispatch-picker.py"):
-            (app / entry).write_bytes(entrypoint)
+        (app / "dispatch-picker.py").write_bytes(entrypoint)
 
         bin_dir.mkdir(parents=True, exist_ok=True)
         for command in COMMANDS:

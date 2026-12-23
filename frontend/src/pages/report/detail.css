@@ -1,0 +1,64 @@
+#detail {
+  background: var(--panel);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+  box-shadow: 0 8px 36px #12102a2e;
+  & h2 {
+    font-size: 20px;
+    font-weight: 700;
+    margin: 12px 0;
+  }
+  & h3 {
+    font-weight: 600;
+  }
+  & p {
+    margin: 10px 0;
+    white-space: pre-wrap;
+  }
+  & button,
+  & a {
+    color: var(--accent);
+    cursor: pointer;
+  }
+  & time {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  & .tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  & .thread {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+  & .question {
+    padding: 12px 15px;
+    border-radius: 12px;
+    margin: 12px 0;
+    background: var(--page);
+  }
+}
+#detail {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(465px, 100%);
+  z-index: 1001;
+  padding: 24px 28px;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  border-left: 1px solid var(--line);
+}
+#detail p {
+  color: var(--ink);
+}
+.evidence-fields {
+  margin-left: 1em;
+}

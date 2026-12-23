@@ -58,9 +58,8 @@
         "src/shared/hooks/use-key-down.ts",
         "src/shared/hooks/use-dom.ts",
         "src/features/report/use-report-polling.ts",
-        "src/features/consultation/use-common-response.ts",
         "src/features/pr-graph/use-graph-width.ts",
-        "src/pages/morning/use-live-theme.ts"
+        "src/pages/report/use-live-theme.ts"
       ],
       "rules": {
         "no-restricted-imports": "off"

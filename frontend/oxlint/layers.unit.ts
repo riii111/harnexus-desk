@@ -15,12 +15,12 @@ test("Oxlint rejects reverse imports and direct dependencies between pages or fe
       'import "./local";',
       'import "../../shared/lib/short-time";',
       'import type { Row } from "./nested/../../report/report";',
-      'export { Detail } from "../../pages/morning/detail";',
+      'export { Detail } from "../../pages/report/detail";',
     ],
     shared: [
       'import "../ui/button";',
       'void import("/src/features/report/report");',
-      'import "../../pages/morning/main";',
+      'import "../../pages/report/main";',
     ],
   };
   const files = Object.entries(sources).map(([layer, lines]) => {

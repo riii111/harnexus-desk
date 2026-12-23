@@ -27,40 +27,44 @@ def refresh_with_mark_read(url, target="missing", revision="old"):
 
 
 class CrewReportTest(unittest.TestCase):
-    def test_selection_is_fixed_and_failures_are_not_empty_reports(self):
+    def test_retired_options_do_not_fall_back_to_all_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for option in (["--selection", "old.json"], ["--enable-responses"]):
+                result = subprocess.run(
+                    [BINARY, "report", "--parent", "p", "--generation", "g", *option, "--desk", tmp],
+                    env={"PATH": tmp}, capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(option[0], result.stderr)
+
+    def test_crew_failures_are_not_empty_reports(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fixture = json.loads((ROOT / "tests/fixtures/common-report/report.json").read_text())
             task = fixture["tasks"][0]
             task["identity"] = {"parentThreadId": "p", "generation": "g", "taskId": "t"}
             task["coverage"] = {"claims": "unavailable", "questions": "unavailable"}
-            fixture["coverage"] = {"parentTasks": "unknown", "legacyUnmatched": [{"reportThread": "old", "item": "manual:unknown"}]}
+            fixture["coverage"] = {"parentTasks": "unknown"}
             source = root / "source.json"
             source.write_text(json.dumps(fixture))
-            selection = root / "selection.json"
-            chosen = {"reportThread": "old", "items": [{"item": "manual:chosen", "identity": task["identity"]}, {"item": "manual:unknown"}]}
-            selection.write_text(json.dumps(chosen))
             stub = root / "harnexus-crew"
             stub.write_text('''#!/usr/bin/env python3
-import json, os, sys
-assert sys.argv[1:6] == ["reports", "--parent", "p", "--generation", "g"]
-assert json.load(open(sys.argv[7])) == json.loads(os.environ["CHOSEN"])
+import os, sys
+assert sys.argv[1:] == ["reports", "--parent", "p", "--generation", "g"]
 with open(os.environ["SOURCE"]) as source:
     print(source.read())
 ''')
             stub.chmod(0o700)
-            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "SOURCE": str(source), "CHOSEN": json.dumps(chosen)}
-            process = subprocess.Popen([str(BINARY), "report", "--parent", "p", "--generation", "g", "--selection", str(selection), "--desk", str(root)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "SOURCE": str(source)}
+            process = subprocess.Popen([str(BINARY), "report", "--parent", "p", "--generation", "g", "--desk", str(root)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
             try:
                 url = process.stdout.readline().strip()
                 self.assertTrue(url.startswith("http://127.0.0.1:"), process.stderr.read() if process.poll() is not None else url)
-                selection.write_text('{}')
                 with urllib.request.urlopen(url + "state") as response:
                     report = json.load(response)["commonReport"]
                 self.assertEqual(report["tasks"][0]["identity"]["taskId"], "t")
                 self.assertEqual(report["coverage"]["parentTasks"], "unknown")
-                self.assertEqual(report["coverage"]["legacyUnmatched"][0]["item"], "manual:unknown")
-                fixture["tasks"][0]["identity"]["taskId"] = "other"
+                fixture["tasks"][0]["identity"]["generation"] = "other"
                 source.write_text(json.dumps(fixture))
                 self.assertEqual(refresh_with_mark_read(url), 503)
                 with self.assertRaises(urllib.error.HTTPError) as failure:
@@ -90,6 +94,7 @@ with open(os.environ["SOURCE"]) as source:
             root = Path(tmp)
             fixture = json.loads((ROOT / "tests/fixtures/common-report/report.json").read_text())
             fixture["tasks"][0]["identity"] = {"parentThreadId": "p", "generation": "g", "taskId": "t"}
+            fixture["legacyMappings"] = []
             fixture["tasks"][0]["coverage"] = {"questions": "unavailable"}
             fixture["coverage"] = {"parentTasks": "unknown", "legacyUnmatched": []}
             source = root / "source.json"
