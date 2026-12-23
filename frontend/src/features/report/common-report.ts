@@ -29,10 +29,15 @@ export type CommonTask = {
         verified: boolean;
       }
     | { target: "unknown"; claimed: string; verified: false };
+  coverage?: Record<string, string>;
   questions: CommonQuestion[];
   pullRequests: PrGraphEntry[];
 };
-export type CommonReport = { version: 1; tasks: CommonTask[] };
+export type CommonReport = {
+  version: 1;
+  tasks: CommonTask[];
+  coverage?: { parentTasks?: string; legacyUnmatched?: { reportThread: string; item: string }[] };
+};
 
 export function taskKey(identity: TaskIdentity): string {
   return JSON.stringify([identity.parentThreadId, identity.generation, identity.taskId]);
@@ -93,6 +98,21 @@ export function project(report: CommonReport): Report {
       ...task.validation.map((x) => `検証: ${x}`),
       `担当の申告: ${task.completion.claimed}`,
       `次の担当: ${actor}`,
+      ...Object.entries(task.coverage || {})
+        .filter(([, value]) => value !== "complete" && value !== "observed")
+        .map(
+          ([key]) =>
+            `情報不足: ${
+              (
+                {
+                  parentTasks: "親だけの作業",
+                  claims: "担当の申告",
+                  questions: "質問",
+                  pullRequests: "PR",
+                } as Record<string, string>
+              )[key] || key
+            }は未確認`,
+        ),
     ];
 
     return {
@@ -129,5 +149,16 @@ export function project(report: CommonReport): Report {
     };
   });
 
-  return { ...empty, readOnly: true, items, questions, prGraph: [...graph.values()] };
+  const coverage = report.coverage;
+  const warnings = [
+    ...(coverage?.parentTasks && !["complete", "observed"].includes(coverage.parentTasks)
+      ? ["親だけの作業を含む対象の全体は未確認です。"]
+      : []),
+    ...(coverage?.legacyUnmatched?.map(
+      ({ reportThread, item }) =>
+        `旧朝報 ${reportThread} の ${item} は対応未確認です。旧画面で参照してください。`,
+    ) || []),
+  ];
+
+  return { ...empty, readOnly: true, items, questions, prGraph: [...graph.values()], warnings };
 }

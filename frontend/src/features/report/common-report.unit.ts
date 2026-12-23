@@ -202,3 +202,69 @@ test("the next actor distinguishes person and coordinator work without a questio
     assert.equal(describe(state, state.items[0]).column, column);
   }
 });
+
+test("coverage and unmatched old selections remain visible when no tasks are returned", () => {
+  const state = project({
+    version: 1,
+    tasks: [],
+    coverage: {
+      parentTasks: "unknown",
+      legacyUnmatched: [{ reportThread: "old", item: "manual:unmatched" }],
+    },
+  });
+
+  assert.equal(state.items.length, 0);
+  assert.match(state.warnings?.join(" ") || "", /全体は未確認/);
+  assert.match(state.warnings?.join(" ") || "", /manual:unmatched.*旧画面/);
+});
+
+test("common and morning views agree for equivalent waiting and verified observations", () => {
+  for (const scenario of [
+    { actor: "person", verified: false, question: "選ぶ", column: "self" },
+    { actor: "none", verified: true, question: null, column: "done" },
+  ] as const) {
+    const questions = scenario.question
+      ? [
+          {
+            id: "q",
+            text: scenario.question,
+            kind: "decision" as const,
+            recipient: "person" as const,
+          },
+        ]
+      : [];
+    const common = project({
+      version: 1,
+      tasks: [
+        {
+          ...task,
+          nextActor: scenario.actor,
+          questions,
+          completion: { target: "research", claimed: "完了", verified: scenario.verified },
+        },
+      ],
+    });
+    const oldItem = {
+      key: "old",
+      group: "案件",
+      title: "調査",
+      observation: {
+        worker: { thread: "w", turnId: "turn", status: "idle" },
+        question: scenario.question,
+        completion: scenario.verified ? "verified" : "unknown",
+      },
+    };
+    const oldQuestions = questions.map((data) => ({
+      id: data.id,
+      item: "old",
+      worker: "w",
+      turn: "turn",
+      state: "open",
+      data,
+    }));
+    const old = { ...common, readOnly: false, items: [oldItem], questions: oldQuestions };
+
+    assert.equal(describe(common, common.items[0]).column, scenario.column);
+    assert.equal(describe(old, oldItem).column, scenario.column);
+  }
+});

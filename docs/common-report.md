@@ -20,3 +20,9 @@ Desk は各タスクから `revision` を生成し、表示時刻とは別に既
 `legacyMappings` は、信頼できる起動・引渡し記録から生成側が確定した旧 `reportThread` と `item`、新しい `identity` の配列。表示名や Issue の一致から推測しない。旧 DB の場所は `DESK/runs/morning/REPORT_THREAD.sqlite3` から導出し、任意の DB パスは受け付けない。
 
 旧報告と項目の存在、一対一の対応、過去の取り込みとの整合を確認できる記録だけを取り込む。旧 DB は残し、旧相談の配送状態や再送処理は移さない。既読状態と下書きは元のスレッド・表・主キーとともに新しい保存先に一度だけ記録する。対応不明または競合するものは旧画面で参照する。取り込んだ下書きは閲覧専用で、宛先が変わっても自動送信しない。
+
+## Crew から照会する
+
+`harnexus-desk report --parent PARENT --generation GENERATION --desk DESK` は `harnexus-crew reports` の読み取り結果を表示する。`--selection FILE` を指定すると、本人が旧朝報から選んだ範囲だけを照会する。選択ファイルの形式は Crew の [work-reports.md](https://github.com/riii111/harnexus-crew/blob/main/docs/work-reports.md) を参照する。起動時に選択内容を固定し、画面から照会先や範囲は変更できない。
+
+Crew の取得失敗はエラーとして表示する。対象が空でも、網羅性を確認できない場合や旧項目との対応が不明な場合はその旨を表示する。対応不明の旧記録は従来の朝報画面で参照する。Crew の記録が不足する場合、空の質問や成果物を存在しないと判断せず、申告を確認済みと扱わない。旧朝報との到達判定・本人待ち・次の担当の一致は、記録元の整備後に結合試験で確認する。

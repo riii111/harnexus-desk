@@ -133,6 +133,7 @@ export type RequestRow = {
 };
 export type Report = {
   readOnly?: boolean;
+  warnings?: string[];
   legacy?: {
     records: {
       thread: string;
