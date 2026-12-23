@@ -77,17 +77,24 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
 
     await page.reload();
 
+    await expect(card).toBeVisible();
     await expect(card.getByLabel("未読")).toHaveCount(0);
 
     const unknownCard = page.getByRole("button", { name: "時刻不明の調査の詳細を開く" });
+
+    await expect(unknownCard.getByLabel("未読")).toBeVisible();
 
     await unknownCard.click();
 
     await expect(detail).toContainText("更新時刻: 不明");
 
     await detail.getByRole("button", { name: "既読にする" }).click();
+
+    await expect(unknownCard.getByLabel("未読")).toHaveCount(0);
+
     await page.reload();
 
+    await expect(unknownCard).toBeVisible();
     await expect(unknownCard.getByLabel("未読")).toHaveCount(0);
 
     await page.getByRole("button", { name: "確認済みの調査の詳細を開く" }).click();
