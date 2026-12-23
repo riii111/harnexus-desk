@@ -88,6 +88,8 @@ export type Item = {
     target: string;
     nextActor: string;
     pullRequests: string[];
+    pulls: Pull[];
+    verified: boolean;
   };
 };
 export type Choice = { choice?: string; other?: string };

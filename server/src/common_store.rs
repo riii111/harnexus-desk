@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
@@ -189,22 +189,31 @@ pub(crate) fn migrate(desk: &Path, report: &Value) -> Result<Value> {
             rejected += 1;
         }
     }
+    let visible: HashSet<String> = report["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(target_id)
+        .collect();
     let mut records = crate::rows(
         &db,
         "SELECT thread,source_table,source_key,target,kind,data FROM legacy_records",
         [],
     )?;
     records.retain(|row| {
-        report["tasks"].as_array().is_some_and(|tasks| {
-            tasks
-                .iter()
-                .any(|task| target_id(task).as_deref() == row["target"].as_str())
-        })
+        row["target"]
+            .as_str()
+            .is_some_and(|id| visible.contains(id))
     });
     for row in &mut records {
         row["data"] = serde_json::from_str(row["data"].as_str().context("invalid data")?)?;
     }
-    let seen = crate::rows(&db, "SELECT target,revision FROM common_seen", [])?;
+    let mut seen = crate::rows(&db, "SELECT target,revision FROM common_seen", [])?;
+    seen.retain(|row| {
+        row["target"]
+            .as_str()
+            .is_some_and(|id| visible.contains(id))
+    });
     Ok(json!({"records":records,"rejected":rejected,"seen":seen}))
 }
 

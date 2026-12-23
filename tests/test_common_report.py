@@ -61,6 +61,15 @@ class CommonReportTest(unittest.TestCase):
         self.stop()
         self.start()
         self.assertEqual(self.state()["legacy"]["seen"], [{"target": target, "revision": revision}])
+        original = json.loads(self.report.read_text())
+        other = json.loads(self.report.read_text())
+        other["tasks"][0]["identity"]["parentThreadId"] = "other-parent"
+        self.report.write_text(json.dumps(other))
+        self.assertEqual(self.state()["legacy"]["seen"], [])
+        self.report.write_text(json.dumps({"version": 1, "tasks": []}))
+        self.assertEqual(self.state()["legacy"]["seen"], [])
+        self.report.write_text(json.dumps(original))
+        self.assertEqual(self.state()["legacy"]["seen"], [{"target": target, "revision": revision}])
         updated = json.loads(self.report.read_text())
         updated["tasks"][0]["updatedAt"] = "2026-01-03T00:00:00Z"
         self.report.write_text(json.dumps(updated))

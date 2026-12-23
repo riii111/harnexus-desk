@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,12 +8,22 @@ import { expect, test } from "@playwright/test";
 
 test("manual report shows questions and multiple PRs without sending", async ({ page }) => {
   const desk = await mkdtemp(join(tmpdir(), "desk-common-"));
+  const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
+  const other = structuredClone(report.tasks[0]);
+  other.identity.taskId = "other";
+  other.title = "確認済みの調査";
+  other.updatedAt = "2026-01-03T00:00:00Z";
+  other.completion.verified = true;
+  report.tasks.push(other);
+  const input = join(desk, "report.json");
+
+  await writeFile(input, JSON.stringify(report));
   const server = spawn("../target/debug/harnexus-desk", [
     "report",
     "--desk",
     desk,
     "--input",
-    "../tests/fixtures/common-report/report.json",
+    input,
   ]);
   try {
     const url = await Promise.race([
@@ -41,7 +51,15 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await expect(detail).toContainText("どの方法を使う？");
     await expect(detail).toContainText("方法A");
     await expect(detail).toContainText("example-parent");
-    await expect(detail.getByRole("link", { name: /PR #/ })).toHaveCount(3);
+    await expect(detail).toContainText("照合結果: 未確認");
+    await expect(detail.locator("time")).toHaveAttribute("datetime", "2026-01-02T00:00:00Z");
+
+    const links = detail.getByRole("link", { name: /PR #/ });
+
+    await expect(links).toHaveCount(2);
+    expect(
+      await links.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href"))),
+    ).toEqual(["https://github.com/example/one/pull/1", "https://github.com/example/two/pull/2"]);
     await expect(detail.getByRole("button", { name: "担当に回答する" })).toHaveCount(0);
 
     await detail.getByRole("button", { name: "既読にする" }).click();
@@ -51,6 +69,13 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await page.reload();
 
     await expect(card.getByLabel("未読")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "確認済みの調査の詳細を開く" }).click();
+
+    await expect(detail).toContainText("照合結果: 確認済み");
+    await expect(detail.locator("time")).toHaveAttribute("datetime", "2026-01-03T00:00:00Z");
+
+    await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "PRの関係図" }).click();
 

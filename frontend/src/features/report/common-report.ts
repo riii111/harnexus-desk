@@ -1,4 +1,4 @@
-import type { Item, PrGraphEntry, Question, Report } from "../../shared/api/report.ts";
+import type { Item, PrGraphEntry, Pull, Question, Report } from "../../shared/api/report.ts";
 import { empty } from "./report.ts";
 
 export type TaskIdentity = { parentThreadId: string; generation: string; taskId: string };
@@ -35,11 +35,27 @@ export function taskKey(identity: TaskIdentity): string {
   return JSON.stringify([identity.parentThreadId, identity.generation, identity.taskId]);
 }
 
+function pull(entry: PrGraphEntry): Pull {
+  const snapshot = entry.snapshot;
+
+  return {
+    url: entry.url,
+    state: snapshot?.state || "UNKNOWN",
+    head: snapshot?.head,
+    base: snapshot?.base,
+    draft: snapshot?.draft,
+    merge: snapshot?.merge,
+    ci: snapshot?.ci,
+    ciStale: snapshot?.ciStale,
+  };
+}
+
 export function project(report: CommonReport): Report {
   const questions: Question[] = [];
   const graph = new Map<string, PrGraphEntry>();
   const items: Item[] = report.tasks.map((task) => {
     const key = taskKey(task.identity);
+    const pulls = task.pullRequests.map(pull);
     for (const q of task.questions) {
       questions.push({
         id: q.id,
@@ -83,6 +99,8 @@ export function project(report: CommonReport): Report {
         target,
         nextActor: actor,
         pullRequests: task.pullRequests.map((pr) => pr.url),
+        pulls,
+        verified: task.completion.verified,
       },
       observation: {
         worker: {
@@ -98,13 +116,7 @@ export function project(report: CommonReport): Report {
             : undefined,
         completion: task.completion.verified ? "verified" : task.blocker ? "stopped" : "unknown",
         completionReason: task.blocker || undefined,
-        pr: task.pullRequests[0]
-          ? {
-              url: task.pullRequests[0].url,
-              state: task.pullRequests[0].snapshot?.state || "UNKNOWN",
-              ...task.pullRequests[0].snapshot,
-            }
-          : undefined,
+        pr: pulls[0],
       },
     };
   });

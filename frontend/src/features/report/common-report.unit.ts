@@ -105,3 +105,51 @@ test("common and morning observations agree on the next lane for equivalent inpu
 
   assert.equal(describe(common, item).column, describe(legacy, legacyItem).column);
 });
+
+test("an unrecognized snapshot URL cannot replace the validated PR URL", () => {
+  const first = "https://github.com/a/b/pull/1";
+  const second = "https://github.com/a/b/pull/2";
+  const state = project({
+    version: 1,
+    tasks: [
+      {
+        ...task,
+        pullRequests: [
+          { url: first, snapshot: { state: "OPEN", url: second } as { state: string } },
+          { url: second },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(state.items[0].observation?.pr?.url, first);
+  assert.deepEqual(state.items[0].common?.pullRequests, [first, second]);
+  assert.deepEqual(
+    state.prGraph?.map((entry) => entry.url),
+    [first, second],
+  );
+});
+
+test("all PRs determine the lane and surface conflicts and CI failures regardless of order", () => {
+  const ready = {
+    url: "https://github.com/a/b/pull/1",
+    snapshot: { state: "OPEN", ci: "CI成功", merge: "CLEAN" },
+  };
+  const failing = {
+    url: "https://github.com/a/b/pull/2",
+    snapshot: { state: "OPEN", ci: "CI失敗", merge: "DIRTY" },
+  };
+  for (const pullRequests of [
+    [ready, failing],
+    [failing, ready],
+  ]) {
+    const state = project({ version: 1, tasks: [{ ...task, nextActor: "none", pullRequests }] });
+    const row = describe(state, state.items[0]);
+
+    assert.equal(row.column, "stopped");
+    assert.equal(row.conflict, true);
+    assert.equal(row.ciFailure?.url, failing.url);
+    assert.match(row.status, /CI失敗/);
+    assert.match(row.status, /競合/);
+  }
+});

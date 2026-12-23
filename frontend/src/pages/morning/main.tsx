@@ -219,92 +219,103 @@ function App() {
                         {label}
                         <span>{group.length}</span>
                       </h2>
-                      {group.map(({ item, priority, unread, summary, kinds, hasDraft }) => {
-                        const pr = item.observation?.pr?.url || item.observation?.prUrl;
-                        const pull = item.observation?.pr;
-                        const status =
-                          pull?.state === "MERGED"
-                            ? "Merged"
-                            : pull?.state === "CLOSED"
-                              ? "Closed"
-                              : pull?.state === "OPEN"
-                                ? pull.draft
-                                  ? "Draft"
-                                  : "Open"
-                                : "Unknown";
-                        const Icon =
-                          status === "Merged"
-                            ? GitMerge
-                            : status === "Closed"
-                              ? GitPullRequestClosed
-                              : status === "Draft"
-                                ? GitPullRequestDraft
-                                : status === "Open"
-                                  ? GitPullRequest
-                                  : CircleHelp;
+                      {group.map(
+                        ({
+                          item,
+                          priority,
+                          unread,
+                          summary,
+                          kinds,
+                          hasDraft,
+                          conflict,
+                          ciFailure,
+                        }) => {
+                          const pr = item.observation?.pr?.url || item.observation?.prUrl;
+                          const pull = item.observation?.pr;
+                          const status =
+                            pull?.state === "MERGED"
+                              ? "Merged"
+                              : pull?.state === "CLOSED"
+                                ? "Closed"
+                                : pull?.state === "OPEN"
+                                  ? pull.draft
+                                    ? "Draft"
+                                    : "Open"
+                                  : "Unknown";
+                          const Icon =
+                            status === "Merged"
+                              ? GitMerge
+                              : status === "Closed"
+                                ? GitPullRequestClosed
+                                : status === "Draft"
+                                  ? GitPullRequestDraft
+                                  : status === "Open"
+                                    ? GitPullRequest
+                                    : CircleHelp;
 
-                        return (
-                          <motion.article
-                            key={item.key}
-                            layoutId={item.key}
-                            transition={{ type: "spring", stiffness: 340, damping: 34 }}
-                            tabIndex={0}
-                            role="button"
-                            aria-label={item.title + "の詳細を開く"}
-                            data-item-key={item.key}
-                            className={`card ${snapshot.showingDetail && snapshot.selected === item.key ? "selected" : ""}`}
-                            onClick={() => snapshot.open(item.key)}
-                            onKeyDown={(event) => {
-                              if (
-                                event.target === event.currentTarget &&
-                                (event.key === "Enter" || event.key === " ")
-                              ) {
-                                event.preventDefault();
-                                snapshot.open(item.key);
-                              }
-                            }}
-                          >
-                            <div className="meta flex items-center gap-1.5">
-                              {pr ? (
-                                <a
-                                  href={pr}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className={`pr-mark ${status}`}
-                                  onClick={(event) => event.stopPropagation()}
-                                >
-                                  <Icon size={14} />
-                                  PR #{pr.split("/").pop()} ↗
-                                </a>
-                              ) : (
-                                item.observation?.prRequired && <span>PR未作成</span>
-                              )}
-                              <span className="project ml-auto">{item.group}</span>
-                              {unread && <span aria-label="未読">●</span>}
-                              {hasDraft && <span>下書きあり</span>}
-                            </div>
-                            <strong>{item.title}</strong>
-                            <span className={`badge ${priority[1] ? "red" : colors[index]}`}>
-                              {priority[0]}
-                            </span>
-                            {kinds.includes("decision") && kinds.includes("action") && (
-                              <span className="badge action">
-                                {priority[0] === "操作依頼" ? "判断待ち" : "操作依頼"}
+                          return (
+                            <motion.article
+                              key={item.key}
+                              layoutId={item.key}
+                              transition={{ type: "spring", stiffness: 340, damping: 34 }}
+                              tabIndex={0}
+                              role="button"
+                              aria-label={item.title + "の詳細を開く"}
+                              data-item-key={item.key}
+                              className={`card ${snapshot.showingDetail && snapshot.selected === item.key ? "selected" : ""}`}
+                              onClick={() => snapshot.open(item.key)}
+                              onKeyDown={(event) => {
+                                if (
+                                  event.target === event.currentTarget &&
+                                  (event.key === "Enter" || event.key === " ")
+                                ) {
+                                  event.preventDefault();
+                                  snapshot.open(item.key);
+                                }
+                              }}
+                            >
+                              <div className="meta flex items-center gap-1.5">
+                                {pr ? (
+                                  <a
+                                    href={pr}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={`pr-mark ${status}`}
+                                    onClick={(event) => event.stopPropagation()}
+                                  >
+                                    <Icon size={14} />
+                                    PR #{pr.split("/").pop()} ↗
+                                  </a>
+                                ) : (
+                                  item.observation?.prRequired && <span>PR未作成</span>
+                                )}
+                                <span className="project ml-auto">{item.group}</span>
+                                {unread && <span aria-label="未読">●</span>}
+                                {hasDraft && <span>下書きあり</span>}
+                              </div>
+                              <strong>{item.title}</strong>
+                              <span className={`badge ${priority[1] ? "red" : colors[index]}`}>
+                                {priority[0]}
                               </span>
-                            )}
-                            {summary && <p>{summary}</p>}
-                            {["self", "stopped"].includes(key) && pull?.merge === "DIRTY" && (
-                              <small className="red">競合</small>
-                            )}
-                            {["self", "stopped"].includes(key) && pull?.ci?.includes("CI失敗") && (
-                              <small className="red">
-                                {pull.ciStale ? "前回確認: " : ""}CI失敗
-                              </small>
-                            )}
-                            {item.error && <small> 更新できない情報あり</small>}
-                          </motion.article>
-                        );
-                      })}
+                              {kinds.includes("decision") && kinds.includes("action") && (
+                                <span className="badge action">
+                                  {priority[0] === "操作依頼" ? "判断待ち" : "操作依頼"}
+                                </span>
+                              )}
+                              {summary && <p>{summary}</p>}
+                              {conflict && priority[0] !== "競合" && (
+                                <small className="red">競合</small>
+                              )}
+                              {ciFailure && !priority[0].includes("CI失敗") && (
+                                <small className="red">
+                                  {ciFailure.ciStale ? "前回確認: " : ""}CI失敗
+                                </small>
+                              )}
+                              {item.error && <small> 更新できない情報あり</small>}
+                            </motion.article>
+                          );
+                        },
+                      )}
                       {!group.length && <div className="blank">該当なし</div>}
                     </section>
                   );

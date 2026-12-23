@@ -120,7 +120,7 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
     <aside ref={ref} id="detail" aria-label="案件の詳細">
       <div className="tools">
         <button onClick={desk.close}>← 一覧に戻る</button>
-        {url && <External href={url}>PR #{url.split("/").pop()} ↗</External>}
+        {!item.common && url && <External href={url}>PR #{url.split("/").pop()} ↗</External>}
         {p?.state === "OPEN" && p.draft && <small>Draft</small>}
         {item.key.startsWith("gh:") && (
           <External href={"https://github.com/" + item.key.slice(3).replace("#", "/issues/")}>
@@ -145,6 +145,13 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
           <p>
             到達目標: {item.common.target} · 次の担当: {item.common.nextActor}
           </p>
+          <p>照合結果: {item.common.verified ? "確認済み" : "未確認"}</p>
+          {item.checked && (
+            <p>
+              更新時刻:{" "}
+              <time dateTime={item.checked}>{new Date(item.checked).toLocaleString()}</time>
+            </p>
+          )}
           {item.common.pullRequests.map((url) => (
             <p key={url}>
               <External href={url}>PR #{url.split("/").pop()} ↗</External>
