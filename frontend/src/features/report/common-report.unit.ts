@@ -170,7 +170,7 @@ test("merged PRs do not block a remaining mergeable PR or imply verification", (
     const row = describe(state, state.items[0]);
 
     assert.equal(row.column, "merge");
-    assert.equal(row.summary, "CI成功");
+    assert.match(row.summary, /GitHubで必須チェック/);
     assert.equal(row.conflict, false);
     assert.equal(row.ciFailure, undefined);
   }
@@ -303,12 +303,15 @@ test("Crew review evidence must match the current PR for merge readiness", () =>
     state: "OPEN",
     draft: false,
     mergeState: "CLEAN",
+    checks: { required: 1, passed: 1, failed: 0, pending: 0 },
     reviewDecision: "APPROVED",
     unresolvedThreads: 0,
   };
   for (const change of [
     {},
     { head: "old" },
+    { checks: undefined },
+    { checks: { ...pr.checks, pending: 1 } },
     { reviewDecision: "REVIEW_REQUIRED" },
     { unresolvedThreads: 1 },
   ]) {

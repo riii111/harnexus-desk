@@ -91,6 +91,7 @@ export type CommonTask = {
         state?: string;
         draft?: boolean;
         mergeState?: string;
+        checks?: { required: number; passed: number; failed: number; pending: number };
         reviewDecision?: string;
         unresolvedThreads?: number;
       };

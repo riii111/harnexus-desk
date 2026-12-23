@@ -64,7 +64,7 @@ export function describe(state: Report, item: Item, relations = prGraphRelations
     ) {
       return ["self", "要確認", true];
     }
-    if (ready) return ["merge", "マージ可能", false];
+    if (ready) return ["merge", "マージ候補", false];
     if (pending.length) {
       if (statuses.some((s) => s.state === "Draft") && completion.verified) {
         return ["self", "要確認", true];
@@ -115,11 +115,8 @@ export function describe(state: Report, item: Item, relations = prGraphRelations
     if (personal.length) return (decision ?? personal[0]).text;
     if (questions.length) return "統括役の振り分け待ち";
     if (label === "Open待ち") return "Draftを確認し、Ready for reviewに変更してください";
-    if (column === "self") return blocker || item.progress;
     if (column === "merge") {
-      return pendingPulls
-        .map((p) => (pendingPulls.length > 1 ? `PR #${p.url.split("/").pop()}: ${p.ci}` : p.ci))
-        .join(" · ");
+      return "報告時点でCI成功。マージ前にGitHubで必須チェックを確認してください";
     }
 
     return column === "done" ? "" : blocker || item.progress;

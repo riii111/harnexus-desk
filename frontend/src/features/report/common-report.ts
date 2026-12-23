@@ -29,6 +29,15 @@ function withReview(entry: PrGraphEntry, task: CommonTask): PrGraphEntry {
     return entry;
   }
 
+  const checks = pr.checks;
+  const passed =
+    checks &&
+    Number.isSafeInteger(checks.required) &&
+    checks.required > 0 &&
+    checks.passed === checks.required &&
+    checks.pending === 0 &&
+    checks.failed === 0;
+
   return {
     ...entry,
     snapshot: {
@@ -39,7 +48,7 @@ function withReview(entry: PrGraphEntry, task: CommonTask): PrGraphEntry {
         snapshot.unresolvedThreads === undefined
           ? pr.unresolvedThreads
           : snapshot.unresolvedThreads,
-      ciState: snapshot.ciState ?? (snapshot.ci === "CI成功" ? "success" : undefined),
+      ciState: snapshot.ciState ?? (passed && snapshot.ci === "CI成功" ? "success" : undefined),
     },
   };
 }
