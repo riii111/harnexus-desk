@@ -27,6 +27,9 @@ class ReservationConnectionTest(unittest.TestCase):
         host = self.bin / "harnexus"
         host_command = ("bun --no-env-file " + shlex.quote(HOST_SOURCE)) if HOST_SOURCE else ("python3 " + shlex.quote(str(ROOT / "tests/fixtures/reservation_host_stub.py")))
         host.write_text('''#!/bin/sh
+if [ "$2" = reservation-get ] && [ -f "$HOME/get-fails" ]; then
+  exit 1
+fi
 if [ "$2" = reservation-propose ] && [ -f "$HOME/drop-before" ]; then
   exit 1
 fi
@@ -70,11 +73,28 @@ exec ''' + host_command + ''' "$@"
         with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers), timeout=20) as response:
             return json.load(response)
 
+    def reservation_list(self, plan=None):
+        return subprocess.run([str(ROOT / "target/debug/harnexus-desk"), "reservation-list", str(plan or self.fixture), str(self.root)], env=self.env, text=True, capture_output=True)
+
     def test_host_save_restart_change_and_cancel(self):
+        self.assertNotEqual(self.reservation_list().returncode, 0)
         self.request("select", {"keys": ["gh:org/repo#7"]})
+        empty = json.loads(self.reservation_list().stdout)
+        self.assertEqual(empty["reservations"], [{"taskId":"org/repo#7", "reservationId":None, "revision":None, "status":"unknown"}])
         draft = {"startsAt":"2030-01-01T06:00:00+09:00","endsAt":"2030-01-01T07:00:00+09:00","expiresAt":"2030-01-01T08:00:00+09:00","slotLimit":2,"continuationLimit":1,"target":"research","operations":["research"],"stopCondition":"調査完了"}
         result = self.request("propose", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","expectedRevision":None,"draft":draft})
         self.assertEqual(result["status"], "awaiting_confirmation")
+        listed = json.loads(self.reservation_list().stdout)
+        self.assertEqual(listed["reservations"], [{"taskId":"org/repo#7", "reservationId":result["reservationId"], "revision":result["revision"], "status":"awaiting_confirmation"}])
+        (self.root / "get-fails").touch()
+        listed = json.loads(self.reservation_list().stdout)
+        self.assertEqual(listed["reservations"][0]["status"], "unknown")
+        (self.root / "get-fails").unlink()
+        changed_plan = json.loads(self.fixture.read_text())
+        changed_plan["planRevision"] = "other-version"
+        other = self.root / "other-plan.json"
+        other.write_text(json.dumps(changed_plan))
+        self.assertNotEqual(self.reservation_list(other).returncode, 0)
         self.assertEqual(self.request("status", {"operationId":result["operationId"]}), result)
         self.assertEqual(self.request("status", {"operationId":result["operationId"]}), result)
         self.stop()
@@ -93,6 +113,28 @@ exec ''' + host_command + ''' "$@"
         self.stop()
         self.start()
         self.assertEqual(self.request("state")["candidates"][0]["reservation"]["status"], "cancelled")
+
+    def test_list_keeps_uncreated_tasks_in_the_fixed_selection(self):
+        self.stop()
+        snapshot = json.loads(self.fixture.read_text())
+        snapshot["planId"] = "plan-multi"
+        snapshot["slot"]["limit"] = 3
+        self.fixture.write_text(json.dumps(snapshot))
+        candidates = {}
+        for item in snapshot["candidates"]:
+            candidates[item["taskId"]] = {"taskId":item["taskId"], "identities":item["identities"], "repositories":item["grant"]["repositories"], "issues":item["grant"]["issues"], "operations":item["grant"]["operations"], "slotId":snapshot["slot"]["id"], "startsAt":snapshot["slot"]["startsAt"], "endsAt":snapshot["slot"]["endsAt"], "slotLimit":3, "continuationLimit":1}
+        (self.root / "crew-candidates.json").write_text(json.dumps(candidates))
+        self.start()
+        self.request("select", {"keys": ["gh:org/repo#7", "manual:example"]})
+        draft = {"startsAt":"2030-01-01T06:00:00+09:00","endsAt":"2030-01-01T07:00:00+09:00","expiresAt":"2030-01-01T08:00:00+09:00","slotLimit":3,"continuationLimit":1,"target":"research","operations":["research"],"stopCondition":"調査完了"}
+        result = self.request("propose", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","expectedRevision":None,"draft":draft})
+        before = (self.root / "desk.sqlite3").read_bytes()
+        listed = json.loads(self.reservation_list().stdout)
+        self.assertEqual(listed["reservations"], [
+            {"taskId":"org/repo#7", "reservationId":result["reservationId"], "revision":result["revision"], "status":"awaiting_confirmation"},
+            {"taskId":"manual/example", "reservationId":None, "revision":None, "status":"unknown"},
+        ])
+        self.assertEqual((self.root / "desk.sqlite3").read_bytes(), before)
 
     def test_lost_reply_is_reconciled_after_restart(self):
         self.request("select", {"keys": ["gh:org/repo#7"]})
@@ -123,6 +165,8 @@ exec ''' + host_command + ''' "$@"
         self.stop()
         self.start()
         self.assertEqual(self.request("state")["pendingOperation"]["operationId"], operation)
+        pending = json.loads(self.reservation_list().stdout)["reservations"][0]
+        self.assertEqual((pending["status"], pending["revision"]), ("unknown", None))
         with self.assertRaises(urllib.error.HTTPError) as failure:
             self.request("status", {"operationId":operation})
         self.assertEqual(failure.exception.code, 503)

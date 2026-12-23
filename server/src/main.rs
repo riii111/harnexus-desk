@@ -42,6 +42,9 @@ fn main() -> Result<()> {
         Some((mode, [path, root])) if mode == "reservation-connect" => {
             reservation_connection::serve(Path::new(path), Path::new(root))
         }
+        Some((mode, [path, root])) if mode == "reservation-list" => {
+            reservation_connection::list(Path::new(path), Path::new(root))
+        }
         _ => bail!("usage: harnexus-desk morning --help | report --help | picker PLAN"),
     }
 }

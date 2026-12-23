@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
+use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -14,7 +15,7 @@ use axum::{
     http::{Method, StatusCode, header},
     response::{Html, IntoResponse, Response},
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::io::AsyncWriteExt;
@@ -509,7 +510,7 @@ async fn handle(State(server): State<Server>, request: Request) -> Response {
     }
 }
 
-pub(crate) fn serve(path: &Path, root: &Path) -> Result<()> {
+fn isolated_root(root: &Path) -> Result<PathBuf> {
     let root = root.canonicalize()?;
     let tmp = std::env::temp_dir().canonicalize()?;
     let private_tmp = Path::new("/private/tmp").canonicalize().ok();
@@ -525,6 +526,11 @@ pub(crate) fn serve(path: &Path, root: &Path) -> Result<()> {
         fs::metadata(&root)?.permissions().mode().trailing_zeros() >= 6,
         "private directory required"
     );
+    Ok(root)
+}
+
+pub(crate) fn serve(path: &Path, root: &Path) -> Result<()> {
+    let root = isolated_root(root)?;
     fs::create_dir_all(root.join("host"))?;
     ensure!(
         root.join("host").canonicalize()?.starts_with(&root),
@@ -593,4 +599,123 @@ pub(crate) fn serve(path: &Path, root: &Path) -> Result<()> {
         axum::serve(listener, router).await?;
         Ok(())
     })
+}
+
+fn list_entry(
+    root: &Path,
+    snapshot: &Value,
+    item: &Value,
+    id: Option<&str>,
+    pending: bool,
+) -> Value {
+    let mut version = Value::Null;
+    let mut status = "unknown".to_owned();
+    let host_dir_safe = root
+        .join("host")
+        .canonicalize()
+        .is_ok_and(|path| path.starts_with(root));
+    let host_db = root.join("host/threads.json.autonomy.sqlite");
+    if let Some(reservation) = id
+        && !pending
+        && host_dir_safe
+        && fs::symlink_metadata(&host_db).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
+    {
+        let response = command(
+            root,
+            "harnexus",
+            &["autonomy", "reservation-get"],
+            &json!({"reservationId":reservation}),
+        );
+        if let Ok(value) = response
+            && value["reservationId"] == reservation
+            && value["proposal"]["taskId"] == item["taskId"]
+            && value["proposal"]["identities"] == item["identities"]
+            && value["proposal"]["slotId"] == snapshot["slot"]["id"]
+            && let (Ok(found_revision), Ok(found_status)) =
+                (string(&value, "revision"), string(&value, "status"))
+            && [
+                "awaiting_confirmation",
+                "parent_pending",
+                "ready",
+                "declined",
+                "consumed",
+                "cancelled",
+                "stopped",
+                "expired",
+                "unknown",
+            ]
+            .contains(&found_status)
+        {
+            version = json!(found_revision);
+            found_status.clone_into(&mut status);
+        }
+    }
+    json!({"taskId":item["taskId"],"reservationId":id,"revision":version,"status":status})
+}
+
+pub(crate) fn list(path: &Path, root: &Path) -> Result<()> {
+    let root = isolated_root(root)?;
+    let snapshot: Value = serde_json::from_slice(&fs::read(path)?)?;
+    ensure!(snapshot["mode"] == "reservation", "invalid mode");
+    validate_snapshot(&snapshot)?;
+    let plan = string(&snapshot, "planId")?;
+    let revision = string(&snapshot, "planRevision")?;
+    let db_path = root.join("desk.sqlite3");
+    let metadata = fs::symlink_metadata(&db_path)?;
+    ensure!(
+        metadata.is_file() && !metadata.file_type().is_symlink(),
+        "invalid database"
+    );
+    let mut db = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let tx = db.transaction()?;
+    let (saved_revision, saved_snapshot, selection): (String, String, Option<String>) = tx
+        .query_row(
+            "SELECT revision,snapshot,selected FROM plans WHERE id=?1",
+            [plan],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+    ensure!(
+        saved_revision == revision && saved_snapshot == serde_json::to_string(&snapshot)?,
+        "plan changed"
+    );
+    let selected: Vec<String> =
+        serde_json::from_str(selection.as_deref().context("selection not fixed")?)?;
+    ensure!(!selected.is_empty(), "selection not fixed");
+    let mut seen = std::collections::HashSet::new();
+    let mut entries = Vec::new();
+    for key in selected {
+        ensure!(seen.insert(key.clone()), "duplicate selection");
+        let item = snapshot["candidates"]
+            .as_array()
+            .context("invalid candidates")?
+            .iter()
+            .find(|v| v["key"] == key)
+            .context("invalid selection")?;
+        let task = string(item, "taskId")?;
+        let reservation: Option<String> = tx
+            .query_row(
+                "SELECT reservation_id FROM bindings WHERE plan=?1 AND task_id=?2 AND key=?3",
+                params![plan, task, key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let pending: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM operations WHERE plan=?1 AND key=?2 AND state='pending')",
+            params![plan, key],
+            |row| row.get(0),
+        )?;
+        entries.push((item.clone(), reservation, pending));
+    }
+    let reservations: Vec<_> = entries
+        .into_iter()
+        .map(|(item, id, pending)| list_entry(&root, &snapshot, &item, id.as_deref(), pending))
+        .collect();
+    tx.commit()?;
+    let mut stdout = io::stdout().lock();
+    serde_json::to_writer(
+        &mut stdout,
+        &json!({"planId":plan,"planRevision":revision,"reservations":reservations}),
+    )?;
+    writeln!(stdout)?;
+    Ok(())
 }

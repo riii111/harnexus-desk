@@ -37,5 +37,7 @@ elif operation == "reservation-cancel":
         operations[data["operationId"]] = result
 else:
     sys.exit(1)
-path.write_text(json.dumps(state))
+if operation in ("reservation-propose", "reservation-cancel"):
+    path.write_text(json.dumps(state))
+    Path(os.environ["HARNEXUS_STATE_PATH"] + ".autonomy.sqlite").touch()
 print(json.dumps(result))
