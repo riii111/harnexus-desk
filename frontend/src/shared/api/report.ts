@@ -83,6 +83,20 @@ export type CommonTask = {
       };
   coverage?: Record<string, string>;
   questions: CommonQuestion[];
+  observations?: {
+    url?: string;
+    observation?: {
+      pr?: {
+        head?: string;
+        state?: string;
+        draft?: boolean;
+        mergeState?: string;
+        checks?: { required: number; passed: number; failed: number; pending: number };
+        reviewDecision?: string;
+        unresolvedThreads?: number;
+      };
+    };
+  }[];
   pullRequests: PrGraphEntry[];
 };
 export type CommonReport = {

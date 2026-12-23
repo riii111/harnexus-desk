@@ -1,4 +1,5 @@
 import type {
+  CommonTask,
   TaskIdentity,
   CommonReport,
   Item,
@@ -9,6 +10,49 @@ import type {
 
 export function taskKey(identity: TaskIdentity): string {
   return JSON.stringify([identity.parentThreadId, identity.generation, identity.taskId]);
+}
+
+function withReview(entry: PrGraphEntry, task: CommonTask): PrGraphEntry {
+  const snapshot = entry.snapshot;
+  if (!snapshot?.head || !Array.isArray(task.observations)) return entry;
+  const matches = task.observations.filter(
+    (row) => typeof row?.url === "string" && row.url.toLowerCase() === entry.url.toLowerCase(),
+  );
+  const pr = matches.length === 1 ? matches[0].observation?.pr : undefined;
+  if (
+    !pr ||
+    pr.head !== snapshot.head ||
+    pr.state !== snapshot.state ||
+    pr.draft !== snapshot.draft ||
+    pr.mergeState !== snapshot.merge
+  ) {
+    return entry;
+  }
+
+  const contradictory =
+    (snapshot.reviewDecision !== undefined && snapshot.reviewDecision !== pr.reviewDecision) ||
+    (snapshot.unresolvedThreads !== undefined &&
+      snapshot.unresolvedThreads !== pr.unresolvedThreads);
+  if (contradictory) return { ...entry, stale: true };
+
+  const checks = pr.checks;
+  const passed =
+    checks &&
+    Number.isSafeInteger(checks.required) &&
+    checks.required > 0 &&
+    checks.passed === checks.required &&
+    checks.pending === 0 &&
+    checks.failed === 0;
+
+  return {
+    ...entry,
+    snapshot: {
+      ...snapshot,
+      reviewDecision: pr.reviewDecision,
+      unresolvedThreads: pr.unresolvedThreads,
+      ciState: passed && snapshot.ci === "CI成功" ? (snapshot.ciState ?? "success") : "unknown",
+    },
+  };
 }
 
 function pull(entry: PrGraphEntry): Pull {
@@ -30,8 +74,9 @@ export function project(report: CommonReport): Report {
   const graph = new Map<string, PrGraphEntry>();
   const items: Item[] = report.tasks.map((task) => {
     const key = taskKey(task.identity);
-    const pulls = task.pullRequests.map(pull);
-    for (const pr of task.pullRequests) graph.set(pr.url.toLowerCase(), pr);
+    const pullRequests = task.pullRequests.map((entry) => withReview(entry, task));
+    const pulls = pullRequests.map(pull);
+    for (const pr of pullRequests) graph.set(pr.url.toLowerCase(), pr);
     const actor = {
       person: "本人",
       coordinator: "統括役",
@@ -69,7 +114,7 @@ export function project(report: CommonReport): Report {
         ),
     ];
 
-    return { ...task, key, pulls, target, actor, report: reportLines.join("\n") };
+    return { ...task, pullRequests, key, pulls, target, actor, report: reportLines.join("\n") };
   });
 
   const coverage = report.coverage;

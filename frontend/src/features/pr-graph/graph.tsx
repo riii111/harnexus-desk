@@ -34,8 +34,8 @@ import { createPortal } from "react-dom";
 
 import { itemPrUrls, type PrGraphEntry, type Item } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
+import { prGraphView, prStatus } from "../../shared/lib/pr-graph";
 import { graphLayout, stepY } from "./layout";
-import { prGraphView, prStatus } from "./pr-graph";
 import { useGraphWidth } from "./use-graph-width";
 
 type GraphNode = Node<

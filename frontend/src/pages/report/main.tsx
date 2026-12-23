@@ -57,13 +57,14 @@ function App() {
   });
 
   const term = query.trim().toLowerCase();
-  const matchesRow = ({ item, priority, summary, status, kinds }: Row) =>
+  const matchesRow = ({ item, priority, summary, status, kinds, prLabels }: Row) =>
     [
       item.title,
       item.group,
       item.key,
       ...itemPrUrls(item).flatMap((url) => [url, `PR #${url.split("/").pop()}`]),
       priority[0],
+      ...prLabels,
       summary,
       status,
       kinds.includes("action") ? "操作依頼" : "",
@@ -98,7 +99,7 @@ function App() {
     );
   });
   const done = visible.filter((row) => row.column === "done").length;
-  const colors = ["orange", "blue", "red", "cyan", "green"];
+  const colors = ["orange", "blue", "cyan", "green"];
 
   return (
     <MotionConfig reducedMotion="user">
@@ -182,12 +183,14 @@ function App() {
                           unread,
                           summary,
                           kinds,
+                          prLabels,
 
                           conflict,
                           ciFailure,
                         }) => {
-                          const pr = item.pulls[0]?.url;
-                          const pull = item.pulls[0];
+                          const pull =
+                            item.pulls.find((p) => p.state !== "MERGED") ?? item.pulls[0];
+                          const pr = pull?.url;
                           const status =
                             pull?.state === "MERGED"
                               ? "Merged"
@@ -255,6 +258,11 @@ function App() {
                                   {priority[0] === "操作依頼" ? "判断待ち" : "操作依頼"}
                                 </span>
                               )}
+                              {prLabels.map((label, index) => (
+                                <small className="block" key={index}>
+                                  {label}
+                                </small>
+                              ))}
                               {summary && <p>{summary}</p>}
                               {conflict && priority[0] !== "競合" && (
                                 <small className="red">競合</small>
@@ -278,7 +286,7 @@ function App() {
         </main>
         <footer className="flex items-center gap-4">
           <span>
-            対応待ち <b>{visible.filter((row) => row.column === "self").length}</b> 件
+            要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
           </span>
           <span className="muted">全 {visible.length} 件</span>
           <div className="ml-auto">
