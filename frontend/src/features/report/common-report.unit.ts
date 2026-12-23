@@ -273,3 +273,29 @@ test("common and morning views agree for equivalent waiting and verified observa
     assert.equal(describe(old, oldItem).column, scenario.column);
   }
 });
+
+test("unverified research without a blocker remains pending rather than stopped", () => {
+  const state = project({
+    version: 1,
+    tasks: [
+      {
+        ...task,
+        nextActor: "none",
+        blocker: "",
+        completion: { target: "research", claimed: "完了", verified: false },
+      },
+    ],
+  });
+  const row = describe(state, state.items[0]);
+
+  assert.equal(row.item.observation?.completion, "unknown");
+  assert.equal(row.column, "work");
+  assert.equal(row.priority[0], "統括確認待ち");
+
+  const stopped = project({
+    version: 1,
+    tasks: [{ ...task, nextActor: "none", blocker: "担当が停止" }],
+  });
+
+  assert.equal(describe(stopped, stopped.items[0]).column, "stopped");
+});
