@@ -1,7 +1,13 @@
 import { useCallback, useRef, useState } from "react";
 
 import type { Item } from "../../shared/api/report";
-import { latestDraft, post, rememberDraft, saveDraft } from "./common-response-drafts";
+import {
+  latestDraft,
+  post,
+  rejectedDraft,
+  rememberDraft,
+  saveDraft,
+} from "./common-response-drafts";
 import {
   useFailedResponseDrafts,
   useResponseClock,
@@ -132,6 +138,7 @@ function Form({
     !!snapshot.expiresAt &&
     Date.parse(snapshot.expiresAt) > now &&
     (!question || (!question.consumed && Date.parse(question.expiresAt) > now));
+  const rejected = rejectedDraft(inputFor(value));
 
   return (
     <section className="thread">
@@ -174,7 +181,15 @@ function Form({
         />
       )}
       {error && <p className="warning">{error}</p>}
-      <button disabled={!active || blocked || busy || !value.trim()} onClick={() => void send()}>
+      {rejected && (
+        <p className="warning">
+          保存できなかった入力です。現在の下書きを確認して入力し直してください。
+        </p>
+      )}
+      <button
+        disabled={!active || blocked || busy || rejected || !value.trim()}
+        onClick={() => void send()}
+      >
         親へ送る
       </button>
     </section>

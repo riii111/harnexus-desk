@@ -3,7 +3,7 @@ type Response = { kind: string; questionId?: string; option?: string; text?: str
 type Input = { target: string; revision: string; snapshot: Snapshot; response: Response };
 export type FailedDraft = Input & { id: string };
 type Queue = { version: number; signature: string; result?: boolean; promise: Promise<boolean> };
-type Edit = { input: Input; savedVersion?: number };
+type Edit = { input: Input; savedVersion?: number; rejected?: boolean };
 
 const queues = new Map<string, Queue>();
 const failures = new Map<string, FailedDraft>();
@@ -18,10 +18,17 @@ export function rememberDraft(input: Input) {
   edits.set(slotOf(input), { input });
 }
 
+export function rejectedDraft(input: Input): boolean {
+  const edit = edits.get(slotOf(input));
+
+  return !!edit?.rejected && JSON.stringify(edit.input) === JSON.stringify(input);
+}
+
 export function latestDraft(input: Input, persistedVersion: number): string | undefined {
   const edit = edits.get(slotOf(input));
   if (
     !edit ||
+    edit.rejected ||
     edit.input.revision !== input.revision ||
     JSON.stringify(edit.input.snapshot) !== JSON.stringify(input.snapshot) ||
     (edit.savedVersion !== undefined && persistedVersion > edit.savedVersion)
@@ -54,7 +61,9 @@ export function subscribeDrafts(listener: () => void): () => void {
 }
 
 export function saveDraft(input: Input, initialVersion: number): Promise<boolean> {
+  if (rejectedDraft(input)) return Promise.resolve(false);
   const slot = slotOf(input);
+  const currentEdit = edits.get(slot);
   const failureId = JSON.stringify([slot, input.revision, input.snapshot]);
   const signature = JSON.stringify(input);
   const previous = queues.get(slot);
@@ -80,7 +89,9 @@ export function saveDraft(input: Input, initialVersion: number): Promise<boolean
       });
       entry.version = result.version;
       const edit = edits.get(slot);
-      if (edit && JSON.stringify(edit.input) === signature) edit.savedVersion = result.version;
+      if (edit && edit === currentEdit && JSON.stringify(edit.input) === signature) {
+        edit.savedVersion = result.version;
+      }
       failures.delete(failureId);
       entry.result = true;
 
@@ -92,6 +103,8 @@ export function saveDraft(input: Input, initialVersion: number): Promise<boolean
       } catch {
         failures.set(failureId, { ...input, id: failureId });
       }
+      const edit = edits.get(slot);
+      if (!edit || edit === currentEdit) edits.set(slot, { input, rejected: true });
       entry.result = false;
       window.dispatchEvent(new Event(eventName));
 

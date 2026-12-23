@@ -391,7 +391,10 @@ test("in-flight drafts survive registration changes and detail reopening", async
   let version = 0;
   const archived: object[] = [];
   const sent: string[] = [];
+  const attempts: string[] = [];
   let failArchive = false;
+  let forcedConflict = "";
+  let readRevision = "";
   let heldText = "v1 pending";
   let release = () => {};
   let arrived = () => {};
@@ -430,12 +433,18 @@ test("in-flight drafts survive registration changes and detail reopening", async
     await page.route("**/response-*", async (route) => {
       const action = new URL(route.request().url()).pathname.split("/").at(-1);
       const input = route.request().postDataJSON();
+      if (action === "response-context") readRevision = input.revision;
       if (action === "response-draft") {
+        attempts.push(input.response.text);
         if (input.response.text === heldText) {
           arrived();
           await hold;
         }
-        if (input.snapshot.revision !== snapshot.revision || input.expectedVersion !== version) {
+        if (
+          input.response.text === forcedConflict ||
+          input.snapshot.revision !== snapshot.revision ||
+          input.expectedVersion !== version
+        ) {
           await route.fulfill({ status: 409, json: {} });
 
           return;
@@ -571,6 +580,61 @@ test("in-flight drafts survive registration changes and detail reopening", async
     await expect(
       page.getByText("保存できなかった旧版の下書き: 追加相談 · v2 memory only"),
     ).toBeVisible();
+
+    heldText = "conflicting A";
+    arrival = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    failArchive = false;
+
+    await page.getByLabel("統括役への追加相談").fill("conflicting A");
+    await arrival;
+    version++;
+    draft = {
+      kind: "consultation",
+      question_id: "",
+      read_revision: readRevision,
+      snapshot,
+      body: { kind: "consultation", text: "remote B" },
+      version,
+    };
+    release();
+
+    await expect(page.getByText("旧版の下書き: 追加相談 · conflicting A")).toBeVisible();
+    await expect(page.getByRole("button", { name: "親へ送る" })).toBeDisabled();
+
+    await page.getByRole("button", { name: "照会" }).focus();
+    await page.waitForTimeout(500);
+
+    await expect.poll(() => version).toBe(5);
+    expect(attempts.filter((text) => text === "conflicting A")).toHaveLength(1);
+    expect(sent).toEqual(["C"]);
+
+    await page.keyboard.press("Escape");
+    await card.click();
+
+    await expect(page.getByLabel("統括役への追加相談")).toHaveValue("remote B");
+
+    heldText = "old in flight";
+    forcedConflict = heldText;
+    arrival = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    await page.getByLabel("統括役への追加相談").fill("old in flight");
+    await arrival;
+
+    await page.getByLabel("統括役への追加相談").fill("newer edit");
+    release();
+
+    await expect.poll(() => version).toBe(6);
+    await expect(page.getByLabel("統括役への追加相談")).toHaveValue("newer edit");
   } finally {
     release();
     if (server.exitCode === null && server.signalCode === null) server.kill();
