@@ -124,6 +124,7 @@ export type RequestRow = {
   created: number;
   state: string;
   decision?: string;
+  resolution?: string;
   decisionKind?: string;
   pr?: string;
   head?: string;

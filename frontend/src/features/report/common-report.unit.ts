@@ -190,3 +190,14 @@ test("merged PRs do not block a remaining mergeable PR or imply verification", (
 
   assert.equal(describe(state, state.items[0]).column, "stopped");
 });
+
+test("the next actor distinguishes person and coordinator work without a question", () => {
+  for (const [nextActor, column] of [
+    ["person", "self"],
+    ["coordinator", "work"],
+  ] as const) {
+    const state = project({ version: 1, tasks: [{ ...task, nextActor }] });
+
+    assert.equal(describe(state, state.items[0]).column, column);
+  }
+});

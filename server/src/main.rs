@@ -202,7 +202,11 @@ impl App {
             drafts[key.as_str().context("item")?] = row;
         }
 
-        let mut consultations = rows(&tx, "SELECT * FROM consultations ORDER BY created", [])?;
+        let mut consultations = rows(
+            &tx,
+            "SELECT consultations.*, consultation_resolutions.evidence AS resolution FROM consultations LEFT JOIN consultation_resolutions USING(id) ORDER BY created",
+            [],
+        )?;
         for row in &mut consultations {
             row["decisionKind"] =
                 json!(delivery::decision_data(row["answer"].as_str().unwrap_or_default()).1);

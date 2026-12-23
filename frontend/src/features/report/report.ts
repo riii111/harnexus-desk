@@ -82,6 +82,7 @@ export function describe(state: Report, item: Item) {
   const openDecisions = requests.filter(
     (r) =>
       r.decision &&
+      !r.resolution &&
       r.state !== "closed" &&
       (!confirmedWorker || r.worker === confirmedWorker) &&
       !questionRows.some((q) => q.id === "legacy" && q.worker === r.worker && q.turn === r.turn),
@@ -108,9 +109,12 @@ export function describe(state: Report, item: Item) {
     );
   })();
   const waiting =
-    openQuestions.length > 0 ||
-    (!questionRows.length && reportQuestion) ||
-    openDecisions.length > 0;
+    openQuestions.some((q) => q.data.recipient === "person") ||
+    openDecisions.length > 0 ||
+    !!(item.common && item.observation?.unassignedAction && !questionRows.length && reportQuestion);
+  const coordinatorWaiting =
+    openQuestions.some((q) => q.data.recipient !== "person") ||
+    (!item.common && !questionRows.length && reportQuestion);
   const active = ["active", "inProgress"].includes(item.observation?.worker?.status ?? "");
   const questionKnown =
     Object.hasOwn(item.observation || {}, "question") ||
@@ -212,6 +216,9 @@ export function describe(state: Report, item: Item) {
     if (column === "work" && item.observation?.review?.status === "waiting") {
       return ["レビュー待ち", false];
     }
+    if (column === "work" && item.observation?.completion === "unknown" && !active) {
+      return ["統括確認待ち", false];
+    }
     if (column === "ci" && item.observation?.draftPhase === "ci_pending") return ["CI待ち", false];
 
     return [labels[column], column === "stopped"];
@@ -223,15 +230,22 @@ export function describe(state: Report, item: Item) {
       p = obs.pr;
     if (!obs.reviewError && obs.review?.status === "failed") return "stopped";
     if (!obs.workerError && active) return "work";
+    if (obs.completion === "stopped") return "stopped";
+    if (coordinatorWaiting) return "work";
     if (!item.error && !obs.reviewError && obs.review?.status === "waiting") return "work";
     if (done) return "done";
     if (!item.error && questionRows.some((q) => q.state === "claimed")) return "work";
     if (!item.error && obs.draftPhase === "ci_pending") return "ci";
-    if (obs.completion === "stopped") return "stopped";
     if (["sent", "claimed"].includes(obs.handoff?.state ?? "")) return "work";
     if (item.error || obs.reviewError || !questionKnown) return "stopped";
     if (item.common) {
       return pendingPulls.length > 0 && pendingPulls.every(readyToMerge) ? "ci" : "stopped";
+    }
+    if (
+      obs.completion === "unknown" &&
+      !["stopped", "delivery_unknown"].includes(obs.handoff?.state ?? "")
+    ) {
+      return "work";
     }
     if (p && readyToMerge(p)) {
       return "ci";
@@ -256,7 +270,7 @@ export function describe(state: Report, item: Item) {
           ? "統括役が報告・コミット・検証結果を照合"
           : handoff?.state === "sent"
             ? "統括役が報告・コミット・検証結果を照合予定"
-            : item.observation?.review?.stage
+            : item.observation?.completionReason || item.observation?.review?.stage
         : column === "stopped"
           ? item.observation?.review?.status === "failed"
             ? item.observation.review.stage
