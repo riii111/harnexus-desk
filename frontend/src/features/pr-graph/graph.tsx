@@ -208,8 +208,10 @@ function Graph({
       data: {
         label: (
           <>
-            <span title={section.name}>{section.name}</span>
-            <span>
+            <span className="graph-section-name" title={section.name}>
+              {section.name}
+            </span>
+            <span className="graph-section-progress">
               {section.merged} / {section.total}件マージ済み
             </span>
           </>

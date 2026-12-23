@@ -488,14 +488,14 @@ textarea {
   font-size: 13px;
   pointer-events: none;
 }
-.graph-section span:first-child {
+.graph-section-name {
   min-width: 0;
   overflow: hidden;
   pointer-events: auto;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.graph-section span:last-child {
+.graph-section-progress {
   flex: none;
   white-space: nowrap;
 }

@@ -3,7 +3,7 @@ import { once } from "node:events";
 
 import { expect, test } from "@playwright/test";
 
-for (const width of [1440, 650]) {
+for (const width of [1440, 600]) {
   test(`independent PRs wrap and remain readable at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const server = spawn("python3", ["../tests/fixtures/morning_live_fixture.py"]);
@@ -54,6 +54,9 @@ for (const width of [1440, 650]) {
       await expect(page.locator(".prnode")).toHaveCount(15);
       await expect(page.locator(".graph-section")).toContainText("2 / 15件マージ済み");
       await expect(page.locator(".graph-section span").first()).toHaveAttribute("title", group);
+      await expect(page.locator(".graph-section-name")).toHaveCSS("pointer-events", "auto");
+      await expect(page.locator(".graph-section-name")).toHaveCSS("white-space", "nowrap");
+      await expect(page.locator(".graph-section-progress")).toHaveCSS("white-space", "nowrap");
 
       const heading = await page.locator(".graph-section span").last().boundingBox();
       const firstCard = await page.locator(".prnode").first().boundingBox();
