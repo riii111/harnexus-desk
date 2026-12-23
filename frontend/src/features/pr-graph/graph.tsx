@@ -205,7 +205,16 @@ function Graph({
     ...sections.map((section, index) => ({
       id: `section:${index}`,
       position: { x: section.x, y: section.y },
-      data: { label: `${section.name}　${section.merged} / ${section.total}件マージ済み` },
+      data: {
+        label: (
+          <>
+            <span title={section.name}>{section.name}</span>
+            <span>
+              {section.merged} / {section.total}件マージ済み
+            </span>
+          </>
+        ),
+      },
       className: "graph-section",
       style: { width: section.width, height: section.height },
       selectable: false,
@@ -301,7 +310,8 @@ function Graph({
         edges={edges}
         nodeTypes={graphNodeTypes}
         edgeTypes={graphEdgeTypes}
-        defaultViewport={{ x: 20, y: 100, zoom: 1 }}
+        defaultViewport={{ x: 20, y: 20, zoom: 1 }}
+        minZoom={0.01}
         nodesDraggable={false}
         nodesConnectable={false}
         onPaneClick={() => select(undefined)}

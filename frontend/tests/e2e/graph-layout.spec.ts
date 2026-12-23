@@ -15,6 +15,7 @@ for (const width of [1440, 650]) {
         }),
       ]);
       const title = "とても長い日本語のタイトルを繰り返して表示を確かめる".repeat(5);
+      const group = "案件A 朝報の表示とレビュー通知の運用改善プロジェクト";
       const entries = Array.from({ length: 15 }, (_, i) => ({
         url: `https://github.com/example/project/pull/${i + 1}`,
         title,
@@ -32,7 +33,7 @@ for (const width of [1440, 650]) {
       }));
       const items = entries.map((entry, i) => ({
         key: `item-${i}`,
-        group: "案件A",
+        group,
         title: `案件 ${i}`,
         observation: { prUrl: entry.url },
       }));
@@ -51,7 +52,13 @@ for (const width of [1440, 650]) {
       await page.getByRole("button", { name: "PRの関係図" }).click();
 
       await expect(page.locator(".prnode")).toHaveCount(15);
-      await expect(page.locator(".graph-section")).toContainText("案件A　2 / 15件マージ済み");
+      await expect(page.locator(".graph-section")).toContainText("2 / 15件マージ済み");
+      await expect(page.locator(".graph-section span").first()).toHaveAttribute("title", group);
+
+      const heading = await page.locator(".graph-section span").last().boundingBox();
+      const firstCard = await page.locator(".prnode").first().boundingBox();
+
+      expect(heading!.y + heading!.height).toBeLessThanOrEqual(firstCard!.y);
 
       const initial = await page.locator(".prnode").evaluateAll((nodes) =>
         nodes.map((node) => {
@@ -79,6 +86,25 @@ for (const width of [1440, 650]) {
 
         expect(overlap).toBe(false);
       }
+
+      await expect
+        .poll(() =>
+          page.locator(".prnode").evaluateAll((nodes) => {
+            const pane = document.querySelector(".map .react-flow")!.getBoundingClientRect();
+
+            return nodes.every((node) => {
+              const rect = node.getBoundingClientRect();
+
+              return (
+                rect.left >= pane.left - 1 &&
+                rect.right <= pane.right + 1 &&
+                rect.top >= pane.top - 1 &&
+                rect.bottom <= pane.bottom + 1
+              );
+            });
+          }),
+        )
+        .toBe(true);
 
       await expect(page.locator(".prnode").first()).toHaveAttribute("title", new RegExp(title));
 
