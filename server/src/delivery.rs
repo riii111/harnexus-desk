@@ -15,7 +15,9 @@ fn call(tool: &str, arguments: Value) -> Value {
         return value;
     }
 
-    let input = json!({"tool": tool, "arguments": arguments}).to_string();
+    let mut request = json!({"tool": tool});
+    request["arguments"] = arguments;
+    let input = request.to_string();
     crate::command("harnexus", &["call"], Some(&input), 65)
         .ok()
         .and_then(|output| serde_json::from_str(&output).ok())
@@ -489,7 +491,7 @@ thread_local! {
 mod tests {
     use super::*;
 
-    fn response(value: Value) -> Value {
+    fn response(value: &Value) -> Value {
         json!({"outcome":"done","result":{"content":[{"type":"text","text":value.to_string()}]}})
     }
 
@@ -531,7 +533,7 @@ mod tests {
     fn ambiguous_send_is_not_confirmed() {
         assert_eq!(
             send_result(
-                &response(json!({"threadId":"other","turnId":"t"})),
+                &response(&json!({"threadId":"other","turnId":"t"})),
                 "worker"
             ),
             ("unknown".into(), None)
@@ -542,7 +544,7 @@ mod tests {
         );
         assert_eq!(
             send_result(
-                &response(json!({"threadId":"worker","turnId":"t"})),
+                &response(&json!({"threadId":"worker","turnId":"t"})),
                 "worker"
             ),
             ("sent".into(), Some("t".into()))
@@ -551,7 +553,7 @@ mod tests {
 
     #[test]
     fn only_matching_completed_turn_is_an_answer() {
-        let value = response(json!({"thread":{"id":"worker"},"turns":[
+        let value = response(&json!({"thread":{"id":"worker"},"turns":[
             {"id":"other","status":"completed","items":[{"type":"agentMessage","phase":"final_answer","text":"wrong"}]},
             {"id":"t","status":"completed","items":[{"type":"agentMessage","phase":"final_answer","text":"answer"}]}
         ]}));
@@ -565,7 +567,7 @@ mod tests {
             ("unavailable".into(), None)
         );
         responses(vec![response(
-            json!({"thread":{"id":"worker"},"turns":[{"id":"t","status":"inProgress"}]}),
+            &json!({"thread":{"id":"worker"},"turns":[{"id":"t","status":"inProgress"}]}),
         )]);
         assert_eq!(observe_turn("worker", "t"), ("pending".into(), None));
     }
@@ -574,23 +576,23 @@ mod tests {
     fn delivery_requires_unique_match_after_saved_position() {
         let user = |id: &str| json!({"id":id,"items":[{"type":"userMessage","content":[{"type":"text","text":"request"}]}]});
         let value = response(
-            json!({"thread":{"id":"worker"},"turns":[user("new"),user("previous")],"page":{"hasMore":false}}),
+            &json!({"thread":{"id":"worker"},"turns":[user("new"),user("previous")],"page":{"hasMore":false}}),
         );
         responses(vec![value.clone(), value.clone(), value]);
         assert_eq!(
-            find_delivery("worker", Some("previous"), "request").unwrap(),
+            find_delivery("worker", Some("previous"), "request").expect("delivery lookup"),
             Some("new".into())
         );
         assert!(find_delivery("other", Some("previous"), "request").is_err());
         assert_eq!(
-            find_delivery("worker", Some("missing"), "request").unwrap(),
+            find_delivery("worker", Some("missing"), "request").expect("delivery lookup"),
             None
         );
         responses(vec![response(
-            json!({"thread":{"id":"worker"},"turns":[user("new"),user("duplicate"),user("previous")]}),
+            &json!({"thread":{"id":"worker"},"turns":[user("new"),user("duplicate"),user("previous")]}),
         )]);
         assert_eq!(
-            find_delivery("worker", Some("previous"), "request").unwrap(),
+            find_delivery("worker", Some("previous"), "request").expect("delivery lookup"),
             None
         );
     }
@@ -598,10 +600,10 @@ mod tests {
     #[test]
     fn older_items_validate_thread_and_turn() {
         let first = response(
-            json!({"thread":{"id":"worker"},"turns":[{"id":"t","status":"completed","items":[],"nextItemCursor":"older"}]}),
+            &json!({"thread":{"id":"worker"},"turns":[{"id":"t","status":"completed","items":[],"nextItemCursor":"older"}]}),
         );
         let older = response(
-            json!({"threadId":"worker","turnId":"t","items":[{"type":"agentMessage","phase":"final_answer","text":"answer"}],"nextItemCursor":null}),
+            &json!({"threadId":"worker","turnId":"t","items":[{"type":"agentMessage","phase":"final_answer","text":"answer"}],"nextItemCursor":null}),
         );
         responses(vec![first.clone(), older]);
         assert_eq!(
@@ -610,23 +612,23 @@ mod tests {
         );
         responses(vec![
             first,
-            response(json!({"threadId":"worker","turnId":"other","items":[]})),
+            response(&json!({"threadId":"worker","turnId":"other","items":[]})),
         ]);
         assert_eq!(observe_turn("worker", "t"), ("unavailable".into(), None));
         let first = response(
-            json!({"thread":{"id":"worker"},"turns":[{"id":"t","items":[],"nextItemCursor":"older"},{"id":"previous","items":[]}],"page":{"hasMore":false}}),
+            &json!({"thread":{"id":"worker"},"turns":[{"id":"t","items":[],"nextItemCursor":"older"},{"id":"previous","items":[]}],"page":{"hasMore":false}}),
         );
         let older = response(
-            json!({"threadId":"worker","turnId":"t","items":[{"type":"userMessage","content":[{"type":"text","text":"request"}]}]}),
+            &json!({"threadId":"worker","turnId":"t","items":[{"type":"userMessage","content":[{"type":"text","text":"request"}]}]}),
         );
         responses(vec![first.clone(), older]);
         assert_eq!(
-            find_delivery("worker", Some("previous"), "request").unwrap(),
+            find_delivery("worker", Some("previous"), "request").expect("delivery lookup"),
             Some("t".into())
         );
         responses(vec![
             first,
-            response(json!({"threadId":"worker","turnId":"other","items":[]})),
+            response(&json!({"threadId":"worker","turnId":"other","items":[]})),
         ]);
         assert!(find_delivery("worker", Some("previous"), "request").is_err());
     }
@@ -636,7 +638,7 @@ mod tests {
         let answer = "answer\n朝報の依頼番号: unique";
         let turn = |id: &str| json!({"id":id,"status":"completed","items":[{"type":"agentMessage","phase":"final_answer","text":answer}]});
         let value = response(
-            json!({"thread":{"id":"worker"},"turns":[turn("new"),{"id":"before","status":"completed","items":[]},turn("old")],"page":{"hasMore":false}}),
+            &json!({"thread":{"id":"worker"},"turns":[turn("new"),{"id":"before","status":"completed","items":[]},turn("old")],"page":{"hasMore":false}}),
         );
         responses(vec![value.clone(), value]);
         assert_eq!(
@@ -645,7 +647,7 @@ mod tests {
         );
         assert_eq!(find_receipt("worker", Some("missing"), "unique"), None);
         responses(vec![response(
-            json!({"thread":{"id":"worker"},"turns":[turn("new"),turn("duplicate"),{"id":"before","status":"completed","items":[]}]}),
+            &json!({"thread":{"id":"worker"},"turns":[turn("new"),turn("duplicate"),{"id":"before","status":"completed","items":[]}]}),
         )]);
         assert_eq!(find_receipt("worker", Some("before"), "unique"), None);
     }

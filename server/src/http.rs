@@ -12,7 +12,7 @@ use axum::{
     Json, Router,
     body::to_bytes,
     extract::{Request, State},
-    http::{HeaderMap, Method, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{Html, IntoResponse, Response},
 };
 use regex::Regex;
@@ -78,10 +78,16 @@ fn render(mut plan: Value) -> Result<String> {
 
 fn secure(mut response: Response) -> Response {
     let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-    headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
-    headers.insert(header::CONTENT_SECURITY_POLICY,"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'".parse().unwrap());
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"));
     response
 }
 
@@ -112,7 +118,7 @@ pub(crate) fn picker(path: &Path) -> Result<()> {
                 && exactly(req.headers(), header::HOST, &host);
             let done = done.clone();
             async move {
-                if valid && let Some(page) = page.lock().unwrap().take() {
+                if valid && let Some(page) = page.lock().ok().and_then(|mut page| page.take()) {
                     done.notify_one();
                     return secure(Html(page).into_response());
                 }
@@ -241,7 +247,10 @@ mod tests {
         first["key"] = json!("manual:first");
         let page = render(json!([item, first]))?;
         assert!(!page.contains("</script><script>alert(1)"));
-        assert!(page.find("manual:first").unwrap() < page.find("gh:a/b#1").unwrap());
+        assert!(
+            page.find("manual:first").expect("manual item")
+                < page.find("gh:a/b#1").expect("issue item")
+        );
         assert!(render(json!([item, item])).is_err());
         for (field, invalid) in [
             ("key", json!("#1")),

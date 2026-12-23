@@ -141,6 +141,42 @@ fn serve_local(desk: &Path, report_path: &Path, thread: &str) -> Result<()> {
     result
 }
 
+fn start_server(desk: &Path, report_path: &Path) -> Result<()> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .arg("morning")
+        .arg("--desk")
+        .arg(desk)
+        .arg("--report")
+        .arg(report_path)
+        .arg("serve")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+
+    // Detach the server so it survives the invoking command.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+
+    let mut child = command.spawn()?;
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().context("標準出力を取得できません")?)
+        .read_line(&mut line)?;
+
+    if !line.starts_with("http://127.0.0.1:") {
+        bail!("画面を開始できません");
+    }
+
+    writeln!(std::io::stdout(), "{}", line.trim())?;
+    Ok(())
+}
+
 pub(crate) fn morning(args: &[String]) -> Result<()> {
     let args = Args::parse_from(std::iter::once("morning").chain(args.iter().map(String::as_str)));
     let report = report_at(&args.report)?;
@@ -156,40 +192,7 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
 
     match args.operation {
         Operation::Serve => serve_local(&args.desk, &args.report, &thread)?,
-        Operation::Start => {
-            let mut command = Command::new(std::env::current_exe()?);
-            command
-                .arg("morning")
-                .arg("--desk")
-                .arg(&args.desk)
-                .arg("--report")
-                .arg(&args.report)
-                .arg("serve")
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null());
-
-            // Detach the server so it survives the invoking command.
-            unsafe {
-                command.pre_exec(|| {
-                    if libc::setsid() == -1 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    Ok(())
-                });
-            }
-
-            let mut child = command.spawn()?;
-            let mut line = String::new();
-            BufReader::new(child.stdout.take().context("標準出力を取得できません")?)
-                .read_line(&mut line)?;
-
-            if !line.starts_with("http://127.0.0.1:") {
-                bail!("画面を開始できません");
-            }
-
-            writeln!(std::io::stdout(), "{}", line.trim())?;
-        }
+        Operation::Start => start_server(&args.desk, &args.report)?,
         Operation::QuestionList => {
             let db = store::connect(&path)?;
             let mut list = rows(
@@ -254,12 +257,20 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
                 bail!("相談に回答を保存できません");
             }
         }
-        operation => detailed(operation, &args.desk, &args.report, &report, &thread, &path)?,
+        Operation::Assess { key, worker, turn } => {
+            assess(&args.desk, &report, &path, &key, &worker, &turn)?;
+        }
+        operation @ (Operation::QuestionClaim { .. }
+        | Operation::QuestionReply { .. }
+        | Operation::QuestionEscalate { .. }) => {
+            handle_question(operation, &args.desk, &args.report, &report, &thread, &path)?;
+        }
+        operation => reconcile(operation, &report, &path)?,
     }
     Ok(())
 }
 
-fn detailed(
+fn handle_question(
     operation: Operation,
     desk: &Path,
     report_path: &Path,
@@ -361,77 +372,91 @@ fn detailed(
                 print_json(&json!({"id":result["id"],"state":sent["state"]}))?;
             }
         }
-        Operation::Assess { key, worker, turn } => {
-            item(report, &key)?;
-            let (entry, ledger_path) = observe::ledger(desk, &key)?;
-            let mut target = observe::owner(desk, &key, &entry, &ledger_path)?;
-            if target["thread"] != worker
-                || target["turnId"] != turn
-                || target["turn"] != "completed"
-                || matches!(string(&target["status"]), "active" | "inProgress")
-            {
-                bail!("担当または対象ターンが一致しません");
-            }
-            let source = input()?;
-            let record = observe::result_record(&format!("朝報結果: {}", source.trim()))
-                .context("判定の形式が不正です")?;
-            let mut db = store::connect(path)?;
-            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let snapshot = one(&tx, "SELECT data,error FROM snapshots WHERE item=?", [&key])?;
-            let mut previous: Value = snapshot.as_ref().map_or_else(
-                || Ok(json!({})),
-                |row| serde_json::from_str(string(&row["data"])),
-            )?;
-            let old = one(
-                &tx,
-                "SELECT data FROM assessments WHERE item=? AND worker=? AND turn=?",
-                [&key, &worker, &turn],
-            )?;
-            let mut merged =
-                observe::result_record(string(&target["report"])).unwrap_or_else(|| json!({}));
-            if let Some(old) = old {
-                let old: Value = serde_json::from_str(string(&old["data"]))?;
-                merge(&mut merged, &old)?;
-            }
-            merge(&mut merged, &record)?;
-            if observe::result_record(&format!("朝報結果: {merged}")).is_none() {
-                bail!("判定の形式が不正です");
-            }
-            target["completionTarget"] =
-                json!(observe::completion_scope(&entry, &target, Some(&merged)));
-            let assessed = observe::assess(&entry, &key, &target, &merged, Some(&previous))
-                .context("到達の根拠を照合できません")?;
-            if merged["outcome"] == "completed"
-                && entry["pr"].is_null()
-                && assessed["completion"] != "verified"
-            {
-                bail!("到達の根拠を照合できません");
-            }
-            tx.execute("INSERT INTO assessments VALUES (?, ?, ?, ?) ON CONFLICT(item,worker,turn) DO UPDATE SET data=excluded.data", rusqlite::params![key, worker, turn, merged.to_string()])?;
-            if let Some(snapshot) = snapshot
-                && previous["worker"]["thread"] == worker
-                && previous["worker"]["turnId"] == turn
-            {
-                if !entry["pr"].is_null()
-                    && previous["completion"] == "unknown"
-                    && let Some(obj) = previous.as_object_mut()
-                {
-                    obj.remove("completion");
-                    obj.remove("completionReason");
-                }
-                merge(&mut previous, &assessed)?;
-                let row = json!({"data":previous.to_string(),"error":snapshot["error"]});
-                if actions::reconciliation_target(item(report, &key)?, &row).is_none() {
-                    tx.execute("UPDATE reconciliation SET state='resolved', reason=NULL WHERE item=? AND worker=? AND turn=?", [&key, &worker, &turn])?;
-                }
-                tx.execute(
-                    "UPDATE snapshots SET data=? WHERE item=?",
-                    [previous.to_string(), key],
-                )?;
-            }
-            tx.commit()?;
-            print_json(&assessed)?;
+        _ => bail!("操作が不正です"),
+    }
+    Ok(())
+}
+
+fn assess(
+    desk: &Path,
+    report: &Value,
+    path: &Path,
+    key: &str,
+    worker: &str,
+    turn: &str,
+) -> Result<()> {
+    item(report, key)?;
+    let (entry, ledger_path) = observe::ledger(desk, key)?;
+    let mut target = observe::owner(desk, key, &entry, &ledger_path)?;
+    if target["thread"] != worker
+        || target["turnId"] != turn
+        || target["turn"] != "completed"
+        || matches!(string(&target["status"]), "active" | "inProgress")
+    {
+        bail!("担当または対象ターンが一致しません");
+    }
+    let source = input()?;
+    let record = observe::result_record(&format!("朝報結果: {}", source.trim()))
+        .context("判定の形式が不正です")?;
+    let mut db = store::connect(path)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let snapshot = one(&tx, "SELECT data,error FROM snapshots WHERE item=?", [key])?;
+    let mut previous: Value = snapshot.as_ref().map_or_else(
+        || Ok(json!({})),
+        |row| serde_json::from_str(string(&row["data"])),
+    )?;
+    let old = one(
+        &tx,
+        "SELECT data FROM assessments WHERE item=? AND worker=? AND turn=?",
+        [key, worker, turn],
+    )?;
+    let mut merged = observe::result_record(string(&target["report"])).unwrap_or_else(|| json!({}));
+    if let Some(old) = old {
+        let old: Value = serde_json::from_str(string(&old["data"]))?;
+        merge(&mut merged, &old)?;
+    }
+    merge(&mut merged, &record)?;
+    if observe::result_record(&format!("朝報結果: {merged}")).is_none() {
+        bail!("判定の形式が不正です");
+    }
+    target["completionTarget"] = json!(observe::completion_scope(&entry, &target, Some(&merged)));
+    let assessed = observe::assess(&entry, key, &target, &merged, Some(&previous))
+        .context("到達の根拠を照合できません")?;
+    if merged["outcome"] == "completed"
+        && entry["pr"].is_null()
+        && assessed["completion"] != "verified"
+    {
+        bail!("到達の根拠を照合できません");
+    }
+    tx.execute("INSERT INTO assessments VALUES (?, ?, ?, ?) ON CONFLICT(item,worker,turn) DO UPDATE SET data=excluded.data", rusqlite::params![key, worker, turn, merged.to_string()])?;
+    if let Some(snapshot) = snapshot
+        && previous["worker"]["thread"] == worker
+        && previous["worker"]["turnId"] == turn
+    {
+        if !entry["pr"].is_null()
+            && previous["completion"] == "unknown"
+            && let Some(obj) = previous.as_object_mut()
+        {
+            obj.remove("completion");
+            obj.remove("completionReason");
         }
+        merge(&mut previous, &assessed)?;
+        let row = json!({"data":previous.to_string(),"error":snapshot["error"]});
+        if actions::reconciliation_target(item(report, key)?, &row).is_none() {
+            tx.execute("UPDATE reconciliation SET state='resolved', reason=NULL WHERE item=? AND worker=? AND turn=?", [key, worker, turn])?;
+        }
+        tx.execute(
+            "UPDATE snapshots SET data=? WHERE item=?",
+            rusqlite::params![previous.to_string(), key],
+        )?;
+    }
+    tx.commit()?;
+    print_json(&assessed)?;
+    Ok(())
+}
+
+fn reconcile(operation: Operation, report: &Value, path: &Path) -> Result<()> {
+    match operation {
         Operation::ReconcileList => {
             let db = store::connect(path)?;
             if let Some(row) = one(&db, "SELECT value FROM settings WHERE key='refreshing'", [])?
