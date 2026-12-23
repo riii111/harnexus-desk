@@ -2,8 +2,14 @@ type Snapshot = { questions?: { id: string; text: string }[] };
 type Response = { kind: string; questionId?: string; option?: string; text?: string };
 type Input = { target: string; revision: string; snapshot: Snapshot; response: Response };
 export type FailedDraft = Input & { id: string };
-type Queue = { version: number; signature: string; result?: boolean; promise: Promise<boolean> };
 type Edit = { input: Input; savedVersion?: number; rejected?: boolean };
+type Queue = {
+  version: number;
+  signature: string;
+  edit?: Edit;
+  result?: boolean;
+  promise: Promise<boolean>;
+};
 
 const queues = new Map<string, Queue>();
 const failures = new Map<string, FailedDraft>();
@@ -70,17 +76,23 @@ export function saveDraft(input: Input, initialVersion: number): Promise<boolean
   if (
     previous &&
     previous.signature === signature &&
-    previous.result !== false &&
-    initialVersion <= previous.version
+    previous.edit === currentEdit &&
+    (previous.result === undefined || (previous.result && initialVersion <= previous.version))
   ) {
     return previous.promise;
   }
   const entry: Queue = {
     version: Math.max(previous?.version ?? 0, initialVersion),
     signature,
+    edit: currentEdit,
     promise: Promise.resolve(false),
   };
   entry.promise = (previous?.promise ?? Promise.resolve(false)).then(async () => {
+    if (rejectedDraft(input)) {
+      entry.result = false;
+
+      return false;
+    }
     entry.version = Math.max(previous?.version ?? 0, initialVersion);
     try {
       const result = await post<{ version: number }>("response-draft", {

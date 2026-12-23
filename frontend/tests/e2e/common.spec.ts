@@ -635,6 +635,47 @@ test("in-flight drafts survive registration changes and detail reopening", async
 
     await expect.poll(() => version).toBe(6);
     await expect(page.getByLabel("統括役への追加相談")).toHaveValue("newer edit");
+
+    heldText = "early conflict";
+    arrival = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    await page.getByLabel("統括役への追加相談").fill("early conflict");
+    await arrival;
+    version++;
+    draft = {
+      kind: "consultation",
+      question_id: "",
+      read_revision: readRevision,
+      snapshot,
+      body: { kind: "consultation", text: "remote latest" },
+      version,
+    };
+
+    await page.keyboard.press("Escape");
+    await card.click();
+
+    await expect(page.getByLabel("統括役への追加相談")).toHaveValue("early conflict");
+
+    await page.getByRole("button", { name: "親へ送る" }).click();
+    release();
+
+    await expect(page.getByText("旧版の下書き: 追加相談 · early conflict")).toBeVisible();
+
+    await page.waitForTimeout(500);
+
+    expect(attempts.filter((text) => text === "early conflict")).toHaveLength(1);
+    expect(sent).toEqual(["C"]);
+    expect(version).toBe(7);
+
+    await page.keyboard.press("Escape");
+    await card.click();
+
+    await expect(page.getByLabel("統括役への追加相談")).toHaveValue("remote latest");
   } finally {
     release();
     if (server.exitCode === null && server.signalCode === null) server.kill();
