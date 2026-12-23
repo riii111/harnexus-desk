@@ -29,6 +29,12 @@ function withReview(entry: PrGraphEntry, task: CommonTask): PrGraphEntry {
     return entry;
   }
 
+  const contradictory =
+    (snapshot.reviewDecision !== undefined && snapshot.reviewDecision !== pr.reviewDecision) ||
+    (snapshot.unresolvedThreads !== undefined &&
+      snapshot.unresolvedThreads !== pr.unresolvedThreads);
+  if (contradictory) return { ...entry, stale: true };
+
   const checks = pr.checks;
   const passed =
     checks &&
@@ -42,13 +48,9 @@ function withReview(entry: PrGraphEntry, task: CommonTask): PrGraphEntry {
     ...entry,
     snapshot: {
       ...snapshot,
-      reviewDecision:
-        snapshot.reviewDecision === undefined ? pr.reviewDecision : snapshot.reviewDecision,
-      unresolvedThreads:
-        snapshot.unresolvedThreads === undefined
-          ? pr.unresolvedThreads
-          : snapshot.unresolvedThreads,
-      ciState: snapshot.ciState ?? (passed && snapshot.ci === "CI成功" ? "success" : undefined),
+      reviewDecision: pr.reviewDecision,
+      unresolvedThreads: pr.unresolvedThreads,
+      ciState: passed && snapshot.ci === "CI成功" ? (snapshot.ciState ?? "success") : "unknown",
     },
   };
 }

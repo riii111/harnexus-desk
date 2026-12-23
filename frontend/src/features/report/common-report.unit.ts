@@ -321,7 +321,9 @@ test("Crew review evidence must match the current PR for merge readiness", () =>
         {
           ...task,
           nextActor: "none",
-          pullRequests: [{ url, snapshot }],
+          pullRequests: [
+            { url, snapshot: { ...snapshot, ciState: "checks" in change ? "success" : undefined } },
+          ],
           observations: [{ url, observation: { pr: { ...pr, ...change } } }],
         },
       ],
