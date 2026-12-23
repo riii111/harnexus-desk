@@ -143,6 +143,7 @@ export type RequestRow = {
 };
 export type Report = {
   readOnly?: boolean;
+  responsesEnabled?: boolean;
   warnings?: string[];
   legacy?: {
     records: {

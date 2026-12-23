@@ -1,6 +1,7 @@
 mod actions;
 mod cli;
 mod common;
+mod common_response;
 mod common_store;
 mod delivery;
 mod http;

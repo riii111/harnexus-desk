@@ -96,7 +96,16 @@ pub(crate) fn connect_common(path: &Path) -> Result<Connection> {
     db.busy_timeout(Duration::from_secs(10))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS legacy_mapping (thread TEXT NOT NULL,item TEXT NOT NULL,target TEXT NOT NULL UNIQUE,PRIMARY KEY(thread,item));
         CREATE TABLE IF NOT EXISTS legacy_records (thread TEXT NOT NULL,source_table TEXT NOT NULL,source_key TEXT NOT NULL,target TEXT NOT NULL,kind TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(thread,source_table,source_key));
-        CREATE TABLE IF NOT EXISTS common_seen (target TEXT PRIMARY KEY, revision TEXT NOT NULL);")?;
+        CREATE TABLE IF NOT EXISTS common_seen (target TEXT PRIMARY KEY, revision TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS common_response_drafts (
+            target TEXT NOT NULL, kind TEXT NOT NULL, question_id TEXT NOT NULL,
+            read_revision TEXT NOT NULL, snapshot TEXT NOT NULL, body TEXT NOT NULL,
+            PRIMARY KEY(target,kind,question_id)
+        );
+        CREATE TABLE IF NOT EXISTS common_response_operations (
+            id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL,
+            question_id TEXT NOT NULL, wire TEXT NOT NULL, state TEXT NOT NULL
+        );")?;
     Ok(db)
 }
 

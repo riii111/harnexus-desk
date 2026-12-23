@@ -203,3 +203,100 @@ test("isolated Crew output displays a parent-only research result as unverified"
     await rm(desk, { recursive: true, force: true });
   }
 });
+
+test("registered response drafts survive reload and an uncertain delivery cannot be sent twice", async ({
+  page,
+}) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-response-ui-"));
+  const server = spawn("../target/debug/harnexus-desk", [
+    "report",
+    "--desk",
+    desk,
+    "--input",
+    "../tests/fixtures/common-report/report.json",
+  ]);
+  const closed = once(server, "close");
+  const snapshot = {
+    status: "registered",
+    expiresAt: "2099-01-02T00:00:00Z",
+    questions: [
+      {
+        id: "method",
+        text: "どの方法を使う？",
+        options: ["方法A"],
+        consumed: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+      },
+    ],
+  };
+  const drafts: object[] = [];
+  const operations: object[] = [];
+  let sends = 0;
+  try {
+    const url = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      closed.then(([code]) => {
+        throw new Error(`server exited ${code}`);
+      }),
+    ]);
+
+    await page.route("**/state", async (route) => {
+      const response = await route.fetch();
+      const state = await response.json();
+
+      await route.fulfill({ response, json: { ...state, responsesEnabled: true } });
+    });
+    await page.route("**/response-*", async (route) => {
+      const action = new URL(route.request().url()).pathname.split("/").at(-1);
+      const input = route.request().postDataJSON();
+      if (action === "response-draft") {
+        drafts.splice(0, drafts.length, {
+          kind: input.response.kind,
+          question_id: input.response.questionId || "",
+          read_revision: input.revision,
+          snapshot: input.snapshot,
+          body: input.response,
+        });
+      }
+      if (action === "response-send") {
+        sends++;
+        operations.splice(0, operations.length, {
+          id: "event",
+          kind: "answer",
+          question_id: "method",
+          state: "unknown",
+          response: input.response,
+        });
+      }
+      const result =
+        action === "response-context" ? { snapshot, local: { drafts, operations } } : {};
+
+      await route.fulfill({ json: result });
+    });
+    await page.goto(url);
+    const card = page.getByRole("button", { name: "依存関係の調査の詳細を開く" });
+
+    await card.click();
+    const choice = page.getByLabel("どの方法を使う？の選択肢");
+
+    await choice.selectOption("方法A");
+
+    await expect.poll(() => drafts.length).toBe(1);
+
+    await page.reload();
+    await card.click();
+
+    await expect(choice).toHaveValue("方法A");
+
+    await page.getByRole("button", { name: "親へ送る" }).first().click();
+
+    await expect(page.getByText("送達状態: unknown", { exact: false })).toBeVisible();
+    await expect(page.getByRole("button", { name: "親へ送る" }).first()).toBeDisabled();
+    expect(sends).toBe(1);
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) server.kill();
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});

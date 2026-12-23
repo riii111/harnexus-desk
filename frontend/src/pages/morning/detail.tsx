@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { CommonResponses } from "../../features/consultation/common-responses";
 import {
   Consultation,
   QuestionForm,
@@ -299,6 +300,9 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
         ) : (
           <QuestionForm key={JSON.stringify(identity(q))} q={q} item={item} desk={desk} />
         ),
+      )}
+      {item.common && desk.state.responsesEnabled && (
+        <CommonResponses key={item.key + item.common.revision} item={item} />
       )}
       {!!previous.length && (
         <details>
