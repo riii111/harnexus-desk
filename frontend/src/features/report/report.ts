@@ -43,8 +43,9 @@ export function describe(state: Report, item: Item) {
     requests.some((r) => r.state === "unread") ||
     !!(
       item.common &&
-      item.checked &&
-      !state.legacy?.seen.some((seen) => seen.target === item.key && seen.revision === item.checked)
+      !state.legacy?.seen.some(
+        (seen) => seen.target === item.key && seen.revision === item.common?.revision,
+      )
     );
   const questionText = (() => {
     const obs = item.observation || {},

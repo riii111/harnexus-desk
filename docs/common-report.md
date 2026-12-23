@@ -4,7 +4,7 @@
 
 入力例は [report.json](../tests/fixtures/common-report/report.json) を参照する。`version` は `1`。各タスクは `parentThreadId`、`generation`、`taskId` の組で識別する。Issue と PR は任意であり、親だけのタスクも表現できる。
 
-- `goal`、`progress`、`artifacts`、`validation`、`blocker`、`nextActor`、`updatedAt`: 目標、進捗、成果物、検証、停止理由、次の担当と情報の時刻。表示内容を変更するたびに `updatedAt` も変更する。
+- `goal`、`progress`、`artifacts`、`validation`、`blocker`、`nextActor`、`updatedAt`: 目標、進捗、成果物、検証、停止理由、次の担当と情報の時刻。`updatedAt` は必須とし、既知なら RFC 3339、不明なら `null` を指定する。取得時刻を代入しない。
 - `completion`: `target` は `research`、`implementation`、`draft_pr`、`merge`、`unknown` のいずれか。`claimed` は担当の申告、`verified` は照合結果。`unknown` では `verified` に `false` を指定する。申告から確認済みを推測しない。
 - `questions`: 質問 ID、宛先、種別、本文、選択肢。ID はタスク内で一意にする。
 - `pullRequests`: GitHub PR の URL と任意の状態・依存先。依存先も入力に含める。同じ URL の情報は全タスクで一致させる。
@@ -12,6 +12,8 @@
 生成側は確認できない情報を確認済みとして出力しない。`nextActor` は `person`、`coordinator`、`worker`、`none`、`unknown` のいずれか。空文字ではなく不明を表す値を使う。情報取得に失敗したときは空の報告を出さず、生成元の失敗として扱う。
 
 `merge` は到達目標を表す。マージの許可は別に確認する。
+
+Desk は各タスクから `revision` を生成し、表示時刻とは別に既読の照合に使う。タスク直下の入力 `revision` は除外し、残る JSON のオブジェクトのキーを再帰的に並べ替えたコンパクトな UTF-8 表現を SHA-256 で計算する。結果は `sha256:` に 64 桁の小文字の十六進数を続ける。配列の順序は維持する。入力のキー順や別タスクの変更では版が変わらず、同じ時刻でもタスクの内容が変われば版が変わる。将来の下書き照合にもこの版を使う。
 
 ## 旧記録との対応
 

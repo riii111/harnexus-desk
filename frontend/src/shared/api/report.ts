@@ -85,6 +85,7 @@ export type Item = {
     parentThreadId: string;
     generation: string;
     taskId: string;
+    revision: string;
     target: string;
     nextActor: string;
     pullRequests: string[];

@@ -11,7 +11,7 @@
       "validation": ["架空の入力を確認"],
       "blocker": "移行方法の選択待ち",
       "nextActor": "person",
-      "updatedAt": "2026-01-02T00:00:00Z",
+      "updatedAt": null,
       "completion": {"target": "research", "claimed": "比較済み", "verified": false},
       "questions": [{"id": "method", "recipient": "person", "kind": "decision", "text": "どの方法を使う？", "options": [{"text": "方法A", "recommended": true}]}],
       "pullRequests": [

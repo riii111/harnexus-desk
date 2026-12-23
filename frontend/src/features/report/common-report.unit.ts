@@ -15,6 +15,7 @@ const task: CommonTask = {
   blocker: null,
   nextActor: "coordinator",
   updatedAt: "2026-01-01T00:00:00Z",
+  revision: "sha256:fixture",
   completion: { target: "research", claimed: "完了", verified: false },
   questions: [],
   pullRequests: [],

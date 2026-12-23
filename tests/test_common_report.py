@@ -54,7 +54,9 @@ class CommonReportTest(unittest.TestCase):
         task = initial["commonReport"]["tasks"][0]
         identity = task["identity"]
         target = json.dumps([identity["parentThreadId"], identity["generation"], identity["taskId"]], ensure_ascii=False, separators=(",", ":"))
-        revision = task["updatedAt"]
+        revision = task["revision"]
+        self.assertTrue(revision.startswith("sha256:"))
+        self.assertIsNone(task["updatedAt"])
         self.assertEqual(self.post("send", {"body": "no transmission"}), 403)
         self.assertEqual(self.post("mark-read", {"target": target, "revision": "old"}), 409)
         self.assertEqual(self.post("mark-read", {"target": target, "revision": revision}), 200)
@@ -73,8 +75,42 @@ class CommonReportTest(unittest.TestCase):
         updated = json.loads(self.report.read_text())
         updated["tasks"][0]["updatedAt"] = "2026-01-03T00:00:00Z"
         self.report.write_text(json.dumps(updated))
-        self.assertNotEqual(self.state()["legacy"]["seen"][0]["revision"], updated["tasks"][0]["updatedAt"])
+        self.assertNotEqual(self.state()["commonReport"]["tasks"][0]["revision"], revision)
         self.assertEqual(self.post("mark-read", {"target": target, "revision": revision}), 409)
+
+    def test_revision_tracks_task_content_not_input_key_order_or_other_tasks(self):
+        original = json.loads(self.report.read_text())
+        task = original["tasks"][0]
+        target = json.dumps([task["identity"]["parentThreadId"], task["identity"]["generation"], task["identity"]["taskId"]], separators=(",", ":"))
+        for updated_at in (None, "2026-01-02T00:00:00Z"):
+            with self.subTest(updated_at=updated_at):
+                report = json.loads(json.dumps(original))
+                report["tasks"][0]["updatedAt"] = updated_at
+                self.report.write_text(json.dumps(report, sort_keys=True))
+                revision = self.state()["commonReport"]["tasks"][0]["revision"]
+                report["tasks"][0]["revision"] = "untrusted"
+                other = json.loads(json.dumps(report["tasks"][0]))
+                other["identity"]["taskId"] = "other"
+                other["progress"] = "別の作業"
+                report["tasks"].append(other)
+                self.report.write_text(json.dumps(report, sort_keys=False))
+                self.assertEqual(self.state()["commonReport"]["tasks"][0]["revision"], revision)
+                self.assertEqual(self.post("mark-read", {"target": target, "revision": "untrusted"}), 409)
+                self.assertEqual(self.post("mark-read", {"target": target, "revision": revision}), 200)
+                report["tasks"][0]["progress"] = "同じ時刻の新しい進捗"
+                self.report.write_text(json.dumps(report))
+                progress_revision = self.state()["commonReport"]["tasks"][0]["revision"]
+                self.assertNotEqual(progress_revision, revision)
+                self.assertEqual(self.post("mark-read", {"target": target, "revision": revision}), 409)
+                report["tasks"][0]["questions"][0]["text"] = "変更後の質問"
+                self.report.write_text(json.dumps(report))
+                question_revision = self.state()["commonReport"]["tasks"][0]["revision"]
+                self.assertNotEqual(question_revision, progress_revision)
+                self.assertEqual(self.post("mark-read", {"target": target, "revision": progress_revision}), 409)
+                report["tasks"][0]["questions"][0]["recipient"] = "coordinator"
+                self.report.write_text(json.dumps(report))
+                recipient_revision = self.state()["commonReport"]["tasks"][0]["revision"]
+                self.assertNotEqual(recipient_revision, question_revision)
 
 
 if __name__ == "__main__":

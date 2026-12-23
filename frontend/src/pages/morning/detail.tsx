@@ -129,9 +129,11 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
         )}
       </div>
       <h2>{item.title}</h2>
-      {desk.state.readOnly && row.unread && item.checked && (
+      {desk.state.readOnly && row.unread && item.common && (
         <button
-          onClick={() => desk.change("mark-read", { target: item.key, revision: item.checked })}
+          onClick={() =>
+            desk.change("mark-read", { target: item.key, revision: item.common?.revision })
+          }
         >
           既読にする
         </button>
@@ -152,6 +154,7 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
               <time dateTime={item.checked}>{new Date(item.checked).toLocaleString()}</time>
             </p>
           )}
+          {!item.checked && <p>更新時刻: 不明</p>}
           {item.common.pullRequests.map((url) => (
             <p key={url}>
               <External href={url}>PR #{url.split("/").pop()} ↗</External>

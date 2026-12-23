@@ -20,7 +20,8 @@ export type CommonTask = {
   validation: string[];
   blocker: string | null;
   nextActor: "person" | "coordinator" | "worker" | "none" | "unknown";
-  updatedAt: string;
+  updatedAt: string | null;
+  revision: string;
   completion:
     | {
         target: "research" | "implementation" | "draft_pr" | "merge";
@@ -99,9 +100,10 @@ export function project(report: CommonReport): Report {
       group: task.group,
       title: task.title,
       summary: task.progress,
-      checked: task.updatedAt,
+      checked: task.updatedAt ?? undefined,
       common: {
         ...task.identity,
+        revision: task.revision,
         target,
         nextActor: actor,
         pullRequests: task.pullRequests.map((pr) => pr.url),

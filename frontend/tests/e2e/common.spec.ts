@@ -10,6 +10,7 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
   const desk = await mkdtemp(join(tmpdir(), "desk-common-"));
   const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
   report.tasks[0].completion.target = "unknown";
+  report.tasks[0].updatedAt = "2026-01-02T00:00:00Z";
   const other = structuredClone(report.tasks[0]);
   other.identity.taskId = "other";
   other.title = "確認済みの調査";
@@ -17,6 +18,11 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
   other.completion.target = "merge";
   other.completion.verified = true;
   report.tasks.push(other);
+  const unknownTime = structuredClone(report.tasks[0]);
+  unknownTime.identity.taskId = "unknown-time";
+  unknownTime.title = "時刻不明の調査";
+  unknownTime.updatedAt = null;
+  report.tasks.push(unknownTime);
   const input = join(desk, "report.json");
 
   await writeFile(input, JSON.stringify(report));
@@ -73,6 +79,17 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
 
     await expect(card.getByLabel("未読")).toHaveCount(0);
 
+    const unknownCard = page.getByRole("button", { name: "時刻不明の調査の詳細を開く" });
+
+    await unknownCard.click();
+
+    await expect(detail).toContainText("更新時刻: 不明");
+
+    await detail.getByRole("button", { name: "既読にする" }).click();
+    await page.reload();
+
+    await expect(unknownCard.getByLabel("未読")).toHaveCount(0);
+
     await page.getByRole("button", { name: "確認済みの調査の詳細を開く" }).click();
 
     await expect(detail).toContainText("照合結果: 確認済み");
@@ -83,7 +100,7 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
 
     await page.getByLabel("検索").fill("PR #2");
 
-    await expect(page.locator(".card")).toHaveCount(2);
+    await expect(page.locator(".card")).toHaveCount(3);
 
     await page.getByLabel("検索").fill("");
 
@@ -100,7 +117,7 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await page.getByRole("button", { name: "案件詳細: 依存関係の調査" }).click();
 
     await expect(detail).toContainText("照合結果: 未確認");
-    expect(posts).toEqual(["mark-read"]);
+    expect(posts).toEqual(["mark-read", "mark-read"]);
   } finally {
     server.kill();
 

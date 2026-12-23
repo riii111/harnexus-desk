@@ -13,6 +13,7 @@ use axum::{
 use clap::Parser;
 use regex::Regex;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 
 use crate::{RUNTIME, common_store, http};
@@ -56,13 +57,16 @@ fn optional_fields(value: &Value, strings: &[&str], booleans: &[&str]) -> Result
 }
 
 fn validate_task(task: &Value) -> Result<()> {
-    for field in ["title", "group", "goal", "progress", "updatedAt"] {
+    for field in ["title", "group", "goal", "progress"] {
         text(task, field)?;
     }
-    time::OffsetDateTime::parse(
-        text(task, "updatedAt")?,
-        &time::format_description::well_known::Rfc3339,
-    )?;
+    match task.get("updatedAt") {
+        Some(Value::Null) => (),
+        Some(Value::String(value)) => {
+            time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)?;
+        }
+        _ => anyhow::bail!("invalid updatedAt"),
+    }
     ensure!(
         task["blocker"].is_null() || task["blocker"].is_string(),
         "invalid blocker"
@@ -190,11 +194,56 @@ fn validate(report: &Value) -> Result<()> {
     Ok(())
 }
 
+fn canonical(value: &Value, output: &mut String) -> Result<()> {
+    match value {
+        Value::Object(object) => {
+            let mut keys: Vec<_> = object.keys().collect();
+            keys.sort_unstable();
+            output.push('{');
+            for (index, key) in keys.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                output.push_str(&serde_json::to_string(key)?);
+                output.push(':');
+                canonical(&object[*key], output)?;
+            }
+            output.push('}');
+        }
+        Value::Array(values) => {
+            output.push('[');
+            for (index, value) in values.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                canonical(value, output)?;
+            }
+            output.push(']');
+        }
+        _ => output.push_str(&serde_json::to_string(value)?),
+    }
+    Ok(())
+}
+
+fn revision(task: &Value) -> Result<String> {
+    let mut input = task.clone();
+    input
+        .as_object_mut()
+        .context("invalid task")?
+        .remove("revision");
+    let mut text = String::new();
+    canonical(&input, &mut text)?;
+    Ok(format!("sha256:{:x}", Sha256::digest(text.as_bytes())))
+}
+
 fn read(path: &Path) -> Result<Value> {
     let bytes = fs::read(path)?;
     ensure!(bytes.len() <= 10_000_000, "report too large");
-    let value = serde_json::from_slice(&bytes)?;
+    let mut value: Value = serde_json::from_slice(&bytes)?;
     validate(&value)?;
+    for task in value["tasks"].as_array_mut().context("invalid tasks")? {
+        task["revision"] = json!(revision(task)?);
+    }
     Ok(value)
 }
 
@@ -239,7 +288,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
         let current = report["tasks"].as_array().is_some_and(|tasks| {
             tasks.iter().any(|task| {
                 common_store::target_id(task).as_deref() == Some(target)
-                    && task["updatedAt"] == revision
+                    && task["revision"] == revision
             })
         });
         if !current {
@@ -322,6 +371,24 @@ mod tests {
         report["tasks"][0]["completion"]["verified"] = json!(false);
         validate(&report)?;
         report["tasks"][0]["completion"]["verified"] = json!(true);
+        assert!(validate(&report).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn updated_at_is_required_and_accepts_only_null_or_rfc3339() -> Result<()> {
+        let mut report: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/common-report/report.json"
+        ))?;
+        validate(&report)?;
+        report["tasks"][0]["updatedAt"] = json!("2026-01-02T00:00:00Z");
+        validate(&report)?;
+        report["tasks"][0]["updatedAt"] = json!("unknown");
+        assert!(validate(&report).is_err());
+        report["tasks"][0]
+            .as_object_mut()
+            .context("task")?
+            .remove("updatedAt");
         assert!(validate(&report).is_err());
         Ok(())
     }
