@@ -40,6 +40,7 @@ pub(crate) fn response_kind<'a>(
     snapshot: &Value,
     response: &'a Value,
     draft: bool,
+    retry: bool,
 ) -> Option<(&'static str, &'a str)> {
     let fields = response.as_object()?;
     match response["kind"].as_str()? {
@@ -49,7 +50,7 @@ pub(crate) fn response_kind<'a>(
                 .as_array()?
                 .iter()
                 .find(|q| q["id"] == id)?;
-            if question["consumed"] != false
+            if (question["consumed"] != false && !retry)
                 || !future(&question["expiresAt"])
                 || !(question["options"]
                     .as_array()
@@ -62,9 +63,9 @@ pub(crate) fn response_kind<'a>(
         }
         "consultation"
             if fields.len() == 2
-                && response["text"]
-                    .as_str()
-                    .is_some_and(|s| (draft || !s.trim().is_empty()) && s.len() <= 16000) =>
+                && response["text"].as_str().is_some_and(|s| {
+                    (draft || !s.trim().is_empty()) && s.trim().encode_utf16().count() <= 64_000
+                }) =>
         {
             Some(("consultation", ""))
         }

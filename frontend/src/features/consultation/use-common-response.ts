@@ -18,6 +18,15 @@ export function useResponseClock() {
   return now;
 }
 
-export function useResponseTimer(timer: RefObject<ReturnType<typeof setTimeout> | undefined>) {
-  useEffect(() => () => clearTimeout(timer.current), [timer]);
+export function useResponseTimer(
+  timer: RefObject<ReturnType<typeof setTimeout> | undefined>,
+  pending: RefObject<(() => void) | undefined>,
+) {
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      pending.current?.();
+    },
+    [timer, pending],
+  );
 }

@@ -66,6 +66,7 @@ function Form({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pending = useRef<(() => void) | undefined>(undefined);
   const queue = useRef<Promise<boolean>>(Promise.resolve(true));
   const sending = useRef(false);
   const changed = useRef(false);
@@ -75,6 +76,7 @@ function Form({
       : { kind: "consultation", text };
   const save = (text: string) => {
     clearTimeout(timer.current);
+    pending.current = undefined;
     const next = queue.current
       .catch(() => false)
       .then(async () => {
@@ -102,10 +104,11 @@ function Form({
     changed.current = true;
     setValue(text);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => void save(text), 350);
+    pending.current = () => void save(text);
+    timer.current = setTimeout(() => pending.current?.(), 350);
   };
 
-  useResponseTimer(timer);
+  useResponseTimer(timer, pending);
 
   const send = async () => {
     if (sending.current || !value.trim()) return;
@@ -140,7 +143,10 @@ function Form({
       {!question && <p>追加相談は参考情報です。操作の許可にはなりません。</p>}
       {stale && (
         <p className="warning">
-          以前の対象版の下書き: {old}。現在の内容を確認して入力し直してください。
+          以前の質問:{" "}
+          {draft.snapshot.questions?.find((entry) => entry.id === draft.question_id)?.text ||
+            "追加相談"}
+          。下書き: {old}。現在の内容を確認して入力し直してください。
         </p>
       )}
       {question ? (
@@ -236,9 +242,27 @@ export function CommonResponses({ item }: { item: Item }) {
       {snapshot.status !== "registered" &&
         local.drafts.map((draft) => (
           <p key={draft.kind + draft.question_id}>
-            保存済みの下書き: {draft.body.option || draft.body.text}
+            以前の質問:{" "}
+            {draft.snapshot.questions?.find((entry) => entry.id === draft.question_id)?.text ||
+              "追加相談"}
+            。保存済みの下書き: {draft.body.option || draft.body.text}
           </p>
         ))}
+      {snapshot.status === "registered" &&
+        local.drafts
+          .filter(
+            (draft) =>
+              draft.kind === "answer" &&
+              !snapshot.questions?.some((question) => question.id === draft.question_id),
+          )
+          .map((draft) => (
+            <p key={draft.question_id}>
+              以前の質問:{" "}
+              {draft.snapshot.questions?.find((entry) => entry.id === draft.question_id)?.text ||
+                draft.question_id}
+              。保存済みの下書き: {draft.body.option}
+            </p>
+          ))}
       {local.operations.map((operation) => (
         <p key={operation.id}>
           送達状態: {operation.state} · 内容: {operation.response.option || operation.response.text}{" "}
@@ -255,7 +279,7 @@ export function CommonResponses({ item }: { item: Item }) {
         <>
           {snapshot.questions?.map((question) => (
             <Form
-              key={question.id}
+              key={JSON.stringify([question.id, snapshot])}
               item={item}
               snapshot={snapshot}
               question={question}
@@ -274,6 +298,7 @@ export function CommonResponses({ item }: { item: Item }) {
             />
           ))}
           <Form
+            key={JSON.stringify(["consultation", snapshot])}
             item={item}
             snapshot={snapshot}
             now={now}

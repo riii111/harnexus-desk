@@ -216,8 +216,9 @@ test("registered response drafts survive reload and an uncertain delivery cannot
     "../tests/fixtures/common-report/report.json",
   ]);
   const closed = once(server, "close");
-  const snapshot = {
+  let snapshot = {
     status: "registered",
+    revision: "v1",
     expiresAt: "2099-01-02T00:00:00Z",
     questions: [
       {
@@ -229,7 +230,13 @@ test("registered response drafts survive reload and an uncertain delivery cannot
       },
     ],
   };
-  const drafts: object[] = [];
+  const drafts: {
+    kind: string;
+    question_id: string;
+    read_revision: string;
+    snapshot: object;
+    body: object;
+  }[] = [];
   const operations: object[] = [];
   let sends = 0;
   try {
@@ -250,20 +257,25 @@ test("registered response drafts survive reload and an uncertain delivery cannot
       const action = new URL(route.request().url()).pathname.split("/").at(-1);
       const input = route.request().postDataJSON();
       if (action === "response-draft") {
-        drafts.splice(0, drafts.length, {
+        const draft = {
           kind: input.response.kind,
           question_id: input.response.questionId || "",
           read_revision: input.revision,
           snapshot: input.snapshot,
           body: input.response,
-        });
+        };
+        const previous = drafts.findIndex(
+          (entry) => entry.kind === draft.kind && entry.question_id === draft.question_id,
+        );
+        if (previous >= 0) drafts.splice(previous, 1);
+        drafts.push(draft);
       }
       if (action === "response-send") {
         sends++;
         operations.splice(0, operations.length, {
           id: "event",
           kind: "answer",
-          question_id: "method",
+          question_id: input.response.questionId,
           state: "unknown",
           response: input.response,
         });
@@ -280,13 +292,60 @@ test("registered response drafts survive reload and an uncertain delivery cannot
     const choice = page.getByLabel("どの方法を使う？の選択肢");
 
     await choice.selectOption("方法A");
+    await page.keyboard.press("Escape");
 
     await expect.poll(() => drafts.length).toBe(1);
+
+    await card.click();
+
+    await expect(choice).toHaveValue("方法A");
 
     await page.reload();
     await card.click();
 
     await expect(choice).toHaveValue("方法A");
+
+    const consultation = page.getByLabel("統括役への追加相談");
+
+    await consultation.fill("前の版への相談");
+
+    await expect.poll(() => drafts.length).toBe(2);
+
+    operations.push({
+      id: "previous",
+      kind: "consultation",
+      question_id: "",
+      state: "done",
+      snapshotRevision: "v1",
+      response: { text: "以前の相談" },
+    });
+
+    // Trigger a read of the saved operations and then the changed registration.
+    await page.reload();
+    await card.click();
+    snapshot = { ...snapshot, revision: "v2" };
+
+    await page.getByRole("button", { name: "照会" }).click();
+
+    await expect(choice).toHaveValue("");
+    await expect(consultation).toHaveValue("");
+    await expect(
+      page.getByText("現在の内容を確認して入力し直してください。", { exact: false }),
+    ).toHaveCount(2);
+
+    snapshot = {
+      ...snapshot,
+      revision: "v3",
+      questions: [{ ...snapshot.questions[0], id: "new-question", text: "別の質問" }],
+    };
+
+    await page.getByRole("button", { name: "照会" }).click();
+
+    await expect(
+      page.getByText("以前の質問: どの方法を使う？。保存済みの下書き: 方法A"),
+    ).toBeVisible();
+
+    await page.getByLabel("別の質問の選択肢").selectOption("方法A");
 
     await page.getByRole("button", { name: "親へ送る" }).first().click();
 

@@ -513,7 +513,7 @@ async fn response_http(server: &Server, name: &str, req: Request) -> Response {
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let Ok(bytes) = to_bytes(req.into_body(), 32768).await else {
+    let Ok(bytes) = to_bytes(req.into_body(), 2_000_000).await else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let Ok(data) = serde_json::from_slice::<Value>(&bytes) else {
@@ -590,9 +590,12 @@ async fn response_action(
         .as_ref()
         .map_or(&data["response"], |wire| &wire["response"])
         .clone();
-    let Some((kind, question_id)) =
-        common_response::response_kind(&snapshot, &response, name == "response-draft")
-    else {
+    let Some((kind, question_id)) = common_response::response_kind(
+        &snapshot,
+        &response,
+        name == "response-draft",
+        name == "response-retry",
+    ) else {
         return conflict();
     };
     if name == "response-draft" {

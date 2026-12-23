@@ -175,7 +175,11 @@ else:
         self.outcome.write_text("not_sent")
         _, sent = self.post("response-send", payload)
         self.assertEqual(sent["state"], "not_sent")
-        retry = {**request, "snapshot": context["snapshot"], "id": sent["id"]}
+        self.snapshot["questions"][0]["consumed"] = True
+        self.registration.write_text(json.dumps(self.snapshot))
+        _, consumed_context = self.post("response-context", request)
+        retry = {**request, "snapshot": consumed_context["snapshot"], "id": sent["id"]}
+        self.assertEqual(self.post("response-send", {**payload, "snapshot": consumed_context["snapshot"]})[0], 409)
         changed = dict(self.snapshot)
         changed["workerThreadId"] = "replacement"
         self.registration.write_text(json.dumps(changed))
@@ -188,6 +192,30 @@ else:
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0], calls[1])
+
+    def test_large_registered_questions_and_utf16_consultation_limit(self):
+        report = json.loads(self.report.read_text())
+        question = report["tasks"][0]["questions"][0]
+        question["text"] = "質" * 4000
+        report["tasks"][0]["questions"] = []
+        self.snapshot["questions"] = []
+        for index in range(3):
+            entry = {**question, "id": f"q{index}"}
+            report["tasks"][0]["questions"].append(entry)
+            self.snapshot["questions"].append({"id": entry["id"], "text": entry["text"], "options": ["方法A"], "expiresAt": "2099-01-01T00:00:00Z", "consumed": False})
+        self.report.write_text(json.dumps(report, ensure_ascii=False))
+        self.registration.write_text(json.dumps(self.snapshot, ensure_ascii=False))
+        self.start()
+        request = self.context()
+        _, context = self.post("response-context", request)
+        answer = {**request, "snapshot": context["snapshot"], "response": {"kind": "answer", "questionId": "q0", "option": "方法A"}}
+        self.assertEqual(self.post("response-draft", answer)[0], 200)
+        consultation = {**request, "snapshot": context["snapshot"], "response": {"kind": "consultation", "text": "参" * 64000}}
+        self.assertEqual(self.post("response-draft", consultation)[0], 200)
+        self.outcome.write_text("done")
+        self.assertEqual(self.post("response-send", consultation)[0], 200)
+        consultation["response"]["text"] += "参"
+        self.assertEqual(self.post("response-send", consultation)[0], 409)
 
     def test_superseded_not_sent_allows_only_a_different_question(self):
         self.start()
