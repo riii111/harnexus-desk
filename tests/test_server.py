@@ -134,21 +134,16 @@ class ServerTest(unittest.TestCase):
         (self.root / "requests/manual_fixture.json").write_text(json.dumps(
             {"taskId": "manual/fixture", "documentRefs": [], "completionTarget": "draft_pr"}))
         (self.root / "fixture-config.json").write_text(json.dumps({"delay": False}))
-        self.env.update(DESK_FIXTURE_ROOT=str(self.root),
-                        HARNEXUS_CREW_MANIFEST=str(self.root / "manifest"),
-                        HARNEXUS_CREW_STATE=str(self.root / "state"))
+        self.env["DESK_FIXTURE_ROOT"] = str(self.root)
         stub = self.root / "cmd"
         stub.write_text(f"#!{sys.executable}\n" + (ROOT / "tests/fixtures/desk_stub.py").read_text())
         stub.chmod(0o700)
         for tool in ("yq", "gh-loupe", "harnexus-crew", "harnexus"):
             (self.root / tool).symlink_to(stub)
-        review = {"worker": worker, "reviewer": "reviewer", "matchesHead": True,
-                  "requestConfirmed": True, "turn": "completed", "return": "processed",
-                  "head": head, "base": base, "verdict": "lgtm", "source": "test", "at": 123}
-        evidence = {"task": "manual/fixture", "pr": url, "head": head, "base": base,
-                    "independentReviews": [review]}
+        review = {"worker": worker, "reviewer": "reviewer", "task": key, "pr": url,
+                  "head": head, "base": base, "status": "answered", "verdict": "lgtm"}
         state_file = self.root / "state"
-        state_file.write_text(json.dumps({"evidence": [evidence]}))
+        state_file.write_text(json.dumps(review))
         self.serve()
         obs = json.loads(self.request("state")[1])["items"][0]["observation"]
         self.assertEqual(obs["review"]["verdict"], "passed")
@@ -159,7 +154,20 @@ class ServerTest(unittest.TestCase):
                    "mode": "相談", "displayed": displayed}
         self.assertEqual(self.request("send", json.dumps(payload))[0], 409)
         self.assertFalse((self.root / "sent.json").exists())
-        state_file.write_text(json.dumps({"evidence": [dict(evidence, head="c" * 40)]}))
+        (self.root / "fixture-config.json").write_text(json.dumps({"delay": False, "completed": True}))
+        self.assertEqual(self.refresh_observation()["completion"], "verified")
+
+        state_file.write_text(json.dumps(dict(review, head="c" * 40)))
+        obs = self.refresh_observation()
+        self.assertEqual(obs["review"]["verdict"], "unknown")
+        self.assertNotEqual(obs.get("completion"), "verified")
+
+        state_file.unlink()
+        obs = self.refresh_observation()
+        self.assertTrue(obs["reviewError"])
+        self.assertNotEqual(obs.get("completion"), "verified")
+
+    def refresh_observation(self):
         self.assertEqual(self.request("refresh", "{}")[0], 200)
         for _ in range(100):
             state = json.loads(self.request("state")[1])
@@ -167,4 +175,4 @@ class ServerTest(unittest.TestCase):
                 break
             time.sleep(0.05)
         self.assertFalse(state["refreshing"])
-        self.assertEqual(state["items"][0]["observation"]["review"]["verdict"], "unknown")
+        return state["items"][0]["observation"]

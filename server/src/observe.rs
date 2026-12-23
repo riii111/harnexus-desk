@@ -20,6 +20,7 @@ static SHA: LazyLock<Regex> =
 fn nonempty(v: &Value) -> bool {
     v.as_str().is_some_and(|s| !s.trim().is_empty())
 }
+
 fn one_of(v: &Value, choices: &[&str]) -> bool {
     v.as_str().is_some_and(|s| choices.contains(&s))
 }
@@ -61,6 +62,7 @@ pub(crate) fn validate_report(report: &Value) -> Result<()> {
             bail!("依存関係が不正");
         }
     }
+
     for item in items {
         if item["dependencies"].as_array().is_some_and(|deps| {
             deps.iter().any(|d| {
@@ -71,6 +73,7 @@ pub(crate) fn validate_report(report: &Value) -> Result<()> {
             bail!("依存先が報告対象にない");
         }
     }
+
     if !report["prGraph"].is_null() {
         let graph = report["prGraph"].as_array().context("PRの関係図が不正")?;
         let mut urls = HashSet::new();
@@ -82,6 +85,7 @@ pub(crate) fn validate_report(report: &Value) -> Result<()> {
                 bail!("PRの関係図のURLが不正か重複");
             }
         }
+
         for entry in graph {
             if entry.get("dependsOn").is_some_and(|v| !v.is_array())
                 || entry["dependsOn"].as_array().is_some_and(|deps| {
@@ -112,6 +116,7 @@ pub(crate) fn item_file(desk: &Path, key: &str) -> Result<PathBuf> {
     if !KEY.is_match(key) {
         bail!("不正な項目");
     }
+
     let name: String = key
         .chars()
         .map(|c| {
@@ -127,12 +132,14 @@ pub(crate) fn item_file(desk: &Path, key: &str) -> Result<PathBuf> {
 
 pub(crate) fn ledger(desk: &Path, key: &str) -> Result<(Value, PathBuf)> {
     let path = item_file(desk, key)?;
+
     let path_str = path.to_str().context("台帳のパスが不正")?;
     let output = crate::command("yq", &["-o=json", ".", path_str], None, 30)?;
     let data: Value = serde_json::from_str(&output)?;
     if !data.is_object() || data["key"] != key {
         bail!("台帳の識別子が一致しない");
     }
+
     if !data["pr"].is_null()
         && data["pr"]
             .as_str()

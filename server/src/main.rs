@@ -50,6 +50,7 @@ fn command(program: &str, args: &[&str], stdin: Option<&str>, timeout_secs: u64)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()?;
+
             if let Some(input) = stdin {
                 child
                     .stdin
@@ -58,6 +59,7 @@ fn command(program: &str, args: &[&str], stdin: Option<&str>, timeout_secs: u64)
                     .write_all(input.as_bytes())
                     .await?;
             }
+
             let output = child.wait_with_output().await?;
             ensure!(output.status.success(), "{program} failed");
             Ok(String::from_utf8(output.stdout)?)
@@ -146,9 +148,11 @@ impl App {
         }
         Ok(app)
     }
+
     fn db(&self) -> Result<Connection> {
         store::connect(&database(&self.desk, &self.thread))
     }
+
     fn report(&self) -> Result<Value> {
         let report = report_at(&self.report_path)?;
         ensure!(
@@ -157,6 +161,7 @@ impl App {
         );
         Ok(report)
     }
+
     fn item(&self, key: &str) -> Result<Value> {
         let mut report = self.report()?;
         Ok(report["items"]
@@ -167,6 +172,7 @@ impl App {
             .context("報告対象ではありません")?
             .take())
     }
+
     fn poll_pending(&self, consultations: &[Value]) -> Result<()> {
         for row in consultations {
             if actions::should_poll(string(row, "state")?, string(row, "wire_format")?) {
@@ -180,6 +186,7 @@ impl App {
         let mut report = self.report()?;
         let mut db = self.db()?;
         let tx = db.transaction()?;
+
         let snapshots = rows(&tx, "SELECT * FROM snapshots", [])?;
         let mut drafts = json!({});
         for mut row in rows(
@@ -191,11 +198,13 @@ impl App {
             row.as_object_mut().context("draft")?.remove("item");
             drafts[key.as_str().context("item")?] = row;
         }
+
         let mut consultations = rows(&tx, "SELECT * FROM consultations ORDER BY created", [])?;
         for row in &mut consultations {
             row["decisionKind"] =
                 json!(delivery::decision_data(row["answer"].as_str().unwrap_or_default()).1);
         }
+
         let mut questions = rows(&tx, "SELECT * FROM questions ORDER BY rowid", [])?;
         for row in &mut questions {
             for field in ["data", "draft", "answer"] {

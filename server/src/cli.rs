@@ -134,6 +134,7 @@ fn serve_local(desk: &Path, report_path: &Path, thread: &str) -> Result<()> {
         }
         Err(TryLockError::Error(error)) => return Err(error.into()),
     }
+
     let app = App::new(desk, report_path, thread, true)?;
     let result = crate::serve(app, &metadata);
     drop(lock);
@@ -144,6 +145,7 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
     let args = Args::parse_from(std::iter::once("morning").chain(args.iter().map(String::as_str)));
     let report = report_at(&args.report)?;
     let thread = report_thread(&report)?;
+
     let path = database(&args.desk, &thread);
     if let Some(parent) = path.parent() {
         fs::DirBuilder::new()
@@ -151,6 +153,7 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
             .mode(0o700)
             .create(parent)?;
     }
+
     match args.operation {
         Operation::Serve => serve_local(&args.desk, &args.report, &thread)?,
         Operation::Start => {
@@ -165,6 +168,7 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null());
+
             // Detach the server so it survives the invoking command.
             unsafe {
                 command.pre_exec(|| {
@@ -174,13 +178,16 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
                     Ok(())
                 });
             }
+
             let mut child = command.spawn()?;
             let mut line = String::new();
             BufReader::new(child.stdout.take().context("標準出力を取得できません")?)
                 .read_line(&mut line)?;
+
             if !line.starts_with("http://127.0.0.1:") {
                 bail!("画面を開始できません");
             }
+
             writeln!(std::io::stdout(), "{}", line.trim())?;
         }
         Operation::QuestionList => {

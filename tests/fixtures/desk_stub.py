@@ -7,7 +7,9 @@ import uuid
 from pathlib import Path
 
 root = Path(os.environ["DESK_FIXTURE_ROOT"])
-delay = json.loads((root / "fixture-config.json").read_text())["delay"]
+config = json.loads((root / "fixture-config.json").read_text())
+delay = config["delay"]
+completed = config.get("completed", False)
 name = Path(sys.argv[0]).name
 args = sys.argv[1:]
 
@@ -23,8 +25,11 @@ def bridge(value):
 if name == "yq":
     print(Path(args[-1]).read_text())
 elif name == "harnexus-crew" and args == [
-    "monitor", "list", "--manifest", str(root / "manifest"), "--state", str(root / "state"), "--all"
+    "review-status", "--task", "manual:fixture", "--worker", "fixture-worker",
+    "--head", "a" * 40, "--pr", "https://github.com/example/desk/pull/1"
 ]:
+    if not (root / "state").exists():
+        sys.exit(1)
     print((root / "state").read_text())
 elif name == "harnexus-crew" and args[:2] == ["state", "--request"]:
     request = json.loads(Path(args[2]).read_text())
@@ -36,7 +41,8 @@ elif name == "gh-loupe" and args[:2] == ["pr", "overview"]:
         "isDraft": False, "mergeStateStatus": "DIRTY", "reviewDecision": None,
     }, "checks": {"required": 1}}, "observedAt": "2026-01-01T00:00:00Z"})
 elif name == "gh-loupe" and args[:2] == ["pr", "checks"]:
-    emit({"data": {"checks": [{"bucket": "fail", "state": "FAILURE"}]},
+    check = {"bucket": "pass", "state": "SUCCESS"} if completed else {"bucket": "fail", "state": "FAILURE"}
+    emit({"data": {"checks": [check]},
           "observedAt": "2026-01-01T00:00:00Z"})
 elif name == "gh-loupe" and args[:2] == ["pr", "review-threads"]:
     emit({"data": {"reviewThreads": []}})
@@ -52,6 +58,12 @@ elif name == "harnexus" and args == ["call"]:
         bridge({"threadId": "fixture-worker", "turnId": turn})
     elif tool == "read_thread":
         turns = [{"id": "fixture-turn", "status": "completed" if delay else "inProgress", "items": []}]
+        if completed:
+            result = {"outcome": "completed", "commit": "a" * 40,
+                      "tests": {"status": "passed", "evidence": "cargo test"}}
+            turns[0].update(status="completed", items=[
+                {"type": "agentMessage", "phase": "final_answer", "text": "朝報結果: " + json.dumps(result)}
+            ])
         if arguments.get("turnLimit") == 10 and marker.exists():
             if delay:
                 time.sleep(2)

@@ -23,6 +23,7 @@ impl App {
         let request = uuid::Uuid::new_v4().to_string();
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
         for item in items {
             let Some(key) = item["key"].as_str() else {
                 continue;
@@ -45,10 +46,12 @@ impl App {
                 )?;
             }
         }
+
         if !notify {
             tx.commit()?;
             return Ok(());
         }
+
         tx.execute(
             "UPDATE reconciliation SET state='reserved', request=? WHERE state='pending'",
             [&request],
@@ -62,6 +65,7 @@ impl App {
         if pending.is_empty() {
             return Ok(());
         }
+
         let keys = pending
             .iter()
             .filter_map(|row| row["item"].as_str())
@@ -101,6 +105,7 @@ impl App {
             "SELECT q.item,q.worker,q.turn,q.id,q.data,s.data AS snapshot,s.error FROM questions q JOIN snapshots s ON s.item=q.item WHERE q.state='open' AND q.dispatch IS NULL",
             [],
         )?;
+
         let mut reserved = Vec::new();
         for row in candidates {
             if !eligible_question(&row, &valid_items) {
@@ -127,6 +132,7 @@ impl App {
             _ => None,
         };
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
         for row in reserved {
             tx.execute(
                 "UPDATE questions SET dispatch=? WHERE item=? AND worker=? AND turn=? AND id=? AND dispatch='reserved'",

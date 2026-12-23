@@ -14,6 +14,7 @@ fn call(tool: &str, arguments: Value) -> Value {
     }) {
         return value;
     }
+
     let input = json!({"tool": tool, "arguments": arguments}).to_string();
     crate::command("harnexus", &["call"], Some(&input), 65)
         .ok()
@@ -87,6 +88,7 @@ pub(crate) fn prompt(
             result.push_str(value);
         }
     }
+
     result.push_str("\n種類: ");
     result.push_str(mode);
     result.push_str("\n\n");
@@ -99,6 +101,7 @@ pub(crate) fn prompt(
     } else {
         result.push_str("\n\n本人が決める具体的な問いが残る場合は、最終回答に「朝報の確認事項: 」から始まる1行で示してください。");
     }
+
     result.push_str("\n最後に次の1行をそのまま添えてください。\n朝報の依頼番号: ");
     result.push_str(ident);
     result
@@ -121,6 +124,7 @@ pub(crate) fn question_state(text: &str) -> (bool, Option<String>, Option<String
     if matches.next().is_some() {
         return (false, None, None);
     }
+
     let kind = capture.get(1).map(|v| v.as_str());
     let body = capture.get(2).map(|v| v.as_str().trim().to_owned());
     if kind == Some("なし") && body.is_none() {
@@ -172,6 +176,7 @@ pub(crate) fn clean_receipt(text: &str, ident: &str) -> String {
         return text.into();
     }
     let lines: Vec<_> = text.trim_end().lines().collect();
+
     let cleaned = lines[..lines.len() - 1].join("\n");
     if cleaned.trim_end().is_empty() {
         text.into()
@@ -189,6 +194,7 @@ pub(crate) fn position(worker: &str) -> Result<String> {
     if turns.is_empty() {
         return Ok("__empty__".into());
     }
+
     turns[0]["id"]
         .as_str()
         .filter(|s| !s.is_empty())

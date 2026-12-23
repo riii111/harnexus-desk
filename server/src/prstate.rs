@@ -1,4 +1,4 @@
-use crate::{delivery, observe};
+use crate::{delivery, observe as obs};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -13,6 +13,7 @@ fn query(program: &str, args: &[&str]) -> Result<Value> {
     {
         bail!("照会結果が不完全です");
     }
+
     Ok(data)
 }
 
@@ -34,172 +35,53 @@ fn pull(data: &Value, url: &str) -> Result<Value> {
     {
         bail!("PRの対象版を確認できない");
     }
+
     Ok(p.clone())
 }
 
-pub(crate) fn crew_snapshot(manifest: &Path, state: &Path) -> Result<Value> {
-    let manifest = manifest.to_str().context("対象ファイルのパスが不正です")?;
-    let state = state.to_str().context("状態ファイルのパスが不正です")?;
-    query(
-        "harnexus-crew",
-        &[
-            "monitor",
-            "list",
-            "--manifest",
-            manifest,
-            "--state",
-            state,
-            "--all",
-        ],
-    )
+fn crew_review(key: &str, worker: &str, target: &Value) -> Result<Value> {
+    let head = target["head"].as_str().context("対象版を確認できません")?;
+    let mut args = vec![
+        "review-status",
+        "--task",
+        key,
+        "--worker",
+        worker,
+        "--head",
+        head,
+    ];
+    if let Some(url) = target["url"].as_str() {
+        args.extend(["--pr", url]);
+    }
+
+    let review = query("harnexus-crew", &args)?;
+    Ok(display_review(&review, key, worker, target))
 }
 
-pub(crate) fn crew_review(snapshot: &Value, key: &str, worker: &str, pr: &Value) -> Value {
-    let unknown = || json!({"stage":"レビュー未確認","status":"unknown","verdict":"unknown"});
-    let Some(evidence) = snapshot["evidence"].as_array() else {
-        return legacy_review(snapshot, key, worker, pr);
-    };
-    let matches: Vec<_> = evidence
-        .iter()
-        .filter(|e| {
-            let task_matches = e["task"] == key
-                || e["independentReviews"].as_array().is_some_and(|reviews| {
-                    reviews.iter().any(|r| {
-                        r["worker"] == worker
-                            && observe::task_matches(key, &e["task"], &r["documentRefs"])
-                    })
-                });
-            task_matches
-                && e["pr"] == pr["url"]
-                && e["head"] == pr["head"]
-                && e["base"] == pr["base"]
-        })
-        .collect();
-    if matches.len() != 1 {
-        return unknown();
-    }
-    let Some(reviews) = matches[0]["independentReviews"].as_array() else {
-        return unknown();
-    };
-    let current: Vec<_> = reviews
-        .iter()
-        .filter(|r| {
-            r["worker"] == worker
-                && (matches[0]["task"] == key
-                    || observe::task_matches(key, &matches[0]["task"], &r["documentRefs"]))
-                && r["matchesHead"] == true
-                && r["head"] == pr["head"]
-                && sha(&r["base"])
-        })
-        .collect();
-    if current.len() != 1 {
-        return unknown();
-    }
-    let review = current[0];
-    if !review["reviewer"]
-        .as_str()
-        .is_some_and(|id| !id.trim().is_empty() && id != worker)
+fn display_review(review: &Value, key: &str, worker: &str, target: &Value) -> Value {
+    if review["task"] != key
+        || review["worker"] != worker
+        || review["head"] != target["head"]
+        || review["pr"] != target["url"]
+        || !sha(&review["head"])
+        || (matches!(review["status"].as_str(), Some("waiting" | "answered"))
+            && (!sha(&review["base"])
+                || review["reviewer"]
+                    .as_str()
+                    .is_none_or(|r| r.is_empty() || r == worker)))
     {
-        return unknown();
+        return json!({"status":"unknown","verdict":"unknown","stage":"レビュー状態未確認"});
     }
-    let status = match (
-        review["requestConfirmed"].as_bool(),
-        review["turn"].as_str(),
-    ) {
-        (Some(true), Some("completed")) => "answered",
-        (Some(true), Some("inProgress")) => "waiting",
-        (Some(true), Some("failed" | "interrupted" | "cancelled")) => "failed",
-        _ => "unknown",
-    };
-    let verdict = match (status, review["verdict"].as_str()) {
-        ("answered", Some("lgtm"))
-            if review["source"]
-                .as_str()
-                .is_some_and(|s| !s.trim().is_empty())
-                && review["at"].as_f64().is_some_and(|n| n > 0.0) =>
-        {
-            "passed"
-        }
-        ("answered", Some("changes")) => "changes",
-        _ => "unknown",
-    };
-    let stage = match (status, verdict) {
-        ("waiting", _) => "独立レビュー中 · 次はレビュー担当",
-        ("failed", _) => "レビューが停止しました",
-        ("answered", "passed") => "独立レビュー合格",
-        ("answered", "changes") => "独立レビュー修正依頼",
-        ("answered", _) => "レビュー回答あり · 受理未確認",
-        _ => "レビュー状態未確認",
+
+    let (status, verdict, stage) = match (review["status"].as_str(), review["verdict"].as_str()) {
+        (Some("waiting"), _) => ("waiting", "unknown", "独立レビュー中 · 次はレビュー担当"),
+        (Some("failed"), _) => ("failed", "unknown", "レビューが停止しました"),
+        (Some("answered"), Some("lgtm")) => ("answered", "passed", "独立レビュー合格"),
+        (Some("answered"), Some("changes")) => ("answered", "changes", "独立レビュー修正依頼"),
+        (Some("answered"), _) => ("answered", "unknown", "レビュー回答あり · 受理未確認"),
+        _ => ("unknown", "unknown", "レビュー状態未確認"),
     };
     json!({"stage":stage,"status":status,"verdict":verdict,"reviewer":review["reviewer"],"base":review["base"],"head":review["head"]})
-}
-
-fn legacy_review(snapshot: &Value, key: &str, worker: &str, pr: &Value) -> Value {
-    let unknown = || json!({"stage":"レビュー未確認","status":"unknown","verdict":"unknown"});
-    let Some(records) = snapshot.as_object() else {
-        return unknown();
-    };
-    let mut matches = Vec::new();
-    for path in records.keys() {
-        let Some((directory, name)) = path.rsplit_once('/') else {
-            continue;
-        };
-        if !directory.contains("/review/") || !matches!(name, "pending.json" | "state.json") {
-            continue;
-        }
-        let pending = records.get(&format!("{directory}/pending.json"));
-        if name == "state.json" && pending.is_some() {
-            continue;
-        }
-        let record = &records[path];
-        let candidate = &record["candidate"];
-        if observe::task_matches(key, &candidate["taskId"], &candidate["documentRefs"])
-            && candidate["workerChatId"] == worker
-            && candidate["head"] == pr["head"]
-            && (candidate["prUrl"].is_null() || candidate["prUrl"] == pr["url"])
-            && sha(&candidate["base"])
-        {
-            matches.push((record, pending));
-        }
-    }
-    let [(record, pending)] = matches.as_slice() else {
-        return unknown();
-    };
-    if let Some(pending) = pending {
-        if pending["status"] == "refused" {
-            let reason = if pending["answer"]["outcome"] == "model_mismatch" {
-                "レビュー担当のモデルが一致しません"
-            } else {
-                "レビュー依頼が拒否されました"
-            };
-            return json!({"stage":reason,"status":"failed","verdict":"unknown"});
-        }
-        return json!({"stage":"レビュー依頼の送達を確認中","verdict":"unknown"});
-    }
-    let candidate = &record["candidate"];
-    let reviewer = &record["reviewer"];
-    let sent = &record["sent"];
-    let prompt = sent["prompt"].as_str().unwrap_or_default();
-    let base = candidate["base"].as_str().unwrap_or_default();
-    let head = candidate["head"].as_str().unwrap_or_default();
-    if reviewer.as_str().is_none_or(str::is_empty)
-        || prompt.is_empty()
-        || prompt.len() > 19000
-        || !prompt.contains(worker)
-        || !prompt.contains(base)
-        || !prompt.contains(head)
-    {
-        return unknown();
-    }
-    let answer = &sent["answer"];
-    if matches!(
-        answer["outcome"].as_str(),
-        Some("not_sent" | "invalid" | "unsupported")
-    ) || answer["result"]["isError"] == true
-    {
-        return json!({"stage":"レビュー依頼に失敗しました","status":"failed","verdict":"unknown"});
-    }
-    json!({"stage":"レビュー判定未確認","status":"unknown","verdict":"unknown","reviewer":reviewer,"base":base,"head":head})
 }
 
 pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
@@ -240,6 +122,7 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
             out["ciError"] = json!("CI詳細を取得できません");
             return Ok(out);
         };
+
         let count = last["data"]["checks"]["required"].as_u64();
         let rows = checks["data"]["checks"].as_array();
         let req = required["data"]["checks"].as_array();
@@ -250,6 +133,7 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
             out["ciError"] = json!("CI詳細を取得できません");
             return Ok(out);
         }
+
         let mut labels = Vec::new();
         if let Some(rows) = rows {
             if rows
@@ -281,6 +165,7 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
                 labels.push("CI未確認");
             }
         }
+
         let (state, label) = match req {
             Some(req) if count.is_some_and(|n| n > 0 && n == req.len() as u64) => {
                 if req
@@ -308,6 +193,7 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
             }
             _ => ("unknown", "必須CI未確認"),
         };
+
         labels.push(label);
         out["ci"] = json!(labels.join("・"));
         out["ciState"] = json!(state);
@@ -315,16 +201,6 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
         return Ok(out);
     }
     bail!("確認中にPRが更新されました")
-}
-
-pub(crate) fn crew_states() -> Result<Value> {
-    if let (Some(manifest), Some(state)) = (
-        std::env::var_os("HARNEXUS_CREW_MANIFEST"),
-        std::env::var_os("HARNEXUS_CREW_STATE"),
-    ) {
-        return crew_snapshot(Path::new(&manifest), Path::new(&state));
-    }
-    query("harnexus-crew", &["state"])
 }
 
 pub(crate) fn graph_branches(url: &str, snapshot: &Value) -> Result<Value> {
@@ -364,7 +240,7 @@ pub(crate) fn graph_branches(url: &str, snapshot: &Value) -> Result<Value> {
     }))
 }
 
-pub(crate) fn keep_previous_review(previous: &Value, current: &mut Value, reviewer: Option<&str>) {
+fn keep_previous_review(previous: &Value, current: &mut Value) {
     let old_worker = &previous["worker"]["thread"];
     let old_pr = &previous["pr"];
     let new_pr = &current["pr"];
@@ -374,10 +250,10 @@ pub(crate) fn keep_previous_review(previous: &Value, current: &mut Value, review
         || ["url", "base", "head"]
             .iter()
             .any(|k| old_pr[*k] != new_pr[*k])
-        || reviewer.is_some_and(|r| previous["review"]["reviewer"] != r)
     {
         return;
     }
+
     current["review"] = previous["review"].clone();
     current["reviewChecked"] = previous["reviewChecked"].clone();
 }
@@ -391,6 +267,7 @@ pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &
     if record["outcome"].is_null() {
         return json!({"completionReason":"担当の完了報告を確認できません"});
     }
+
     let reason = record["reason"].as_str().unwrap_or_default();
     let timeout = record["outcome"] == "stopped"
         && reason.contains("CI")
@@ -403,6 +280,7 @@ pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &
     if worker["completionTarget"] != "draft_pr" {
         return json!({"completion":"unknown","completionReason":"Draftまでの到達目標を確認できません"});
     }
+
     match pr["ciState"].as_str() {
         Some("failure") => {
             return json!({"completion":"stopped","completionReason":pr["ci"].as_str().unwrap_or("CI失敗")});
@@ -416,6 +294,7 @@ pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &
     if record["outcome"] != "completed" && !timeout {
         return json!({"completion":"unknown","completionReason":"担当の完了報告を確認できません"});
     }
+
     let tests = &record["tests"];
     if record["commit"] != pr["head"]
         || tests["status"] != "passed"
@@ -423,12 +302,14 @@ pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &
     {
         return json!({"completion":"unknown","completionReason":"現行headの検証結果を確認できません"});
     }
+
     if review["verdict"] == "changes" {
         return json!({"completion":"unknown","completionReason":"独立レビューの指摘が未解決です"});
     }
     if review["verdict"] != "passed" {
         return json!({"completion":"unknown","completionReason":"現行headの独立レビュー承認を確認できません"});
     }
+
     match pr["unresolvedThreads"].as_u64() {
         None => {
             return json!({"completion":"unknown","completionReason":"PRの指摘を確認できません"});
@@ -438,6 +319,7 @@ pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &
         }
         _ => (),
     }
+
     json!({"completion":"verified","completionReason":"Draft PRの到達を確認",
         "testEvidence":tests["evidence"],"evidence":{"head":pr["head"],"worker":worker["thread"]}})
 }
@@ -452,14 +334,14 @@ pub(crate) fn observe(
     desk: &Path,
     item: &Value,
     old: &Value,
-    reviews: Option<&Value>,
     assessments: &[Value],
 ) -> Result<Value> {
-    use crate::observe as obs;
     use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
     let key = item["key"].as_str().context("案件のキーがありません")?;
     let (entry, path) = obs::ledger(desk, key)?;
     let pr = entry["pr"].as_str().unwrap_or_default();
+
     let mut unassigned = Value::Null;
     if entry["worker_thread"].is_null() && entry["status"] == "needs_decision" {
         let attempts = entry["attempts"].as_array().cloned().unwrap_or_default();
@@ -480,6 +362,7 @@ pub(crate) fn observe(
             unassigned = item["question"].clone();
         }
     }
+
     let mut result = json!({
         "unassignedAction":unassigned, "status":entry["status"].as_str().unwrap_or("unknown"),
         "next":entry["next_action"].as_str().unwrap_or_default(), "pr":null,
@@ -488,6 +371,7 @@ pub(crate) fn observe(
             && entry["completion_target"].as_str().unwrap_or("draft_pr") == "draft_pr",
         "checked":OffsetDateTime::now_utc().format(&Rfc3339)?
     });
+
     if let Ok(worker) = obs::owner(desk, key, &entry, &path) {
         result["worker"] = worker;
         result["workerChecked"] = json!(OffsetDateTime::now_utc().format(&Rfc3339)?);
@@ -508,6 +392,7 @@ pub(crate) fn observe(
         };
         result["workerError"] = json!("担当を取得できません");
     }
+
     if !pr.is_empty() {
         if let Ok(mut current) = pr_snapshot(pr) {
             let previous = &old["pr"];
@@ -530,6 +415,7 @@ pub(crate) fn observe(
             result["prError"] = json!("PRまたはCIを取得できません");
         }
     }
+
     let mut worker = result["worker"].clone();
     let mut record = None;
     if result["workerError"].is_null() {
@@ -650,26 +536,27 @@ pub(crate) fn observe(
         }
         result["worker"] = worker.clone();
     }
+
     if !result["workerError"].is_null() || !result["prError"].is_null() {
-        keep_previous_review(old, &mut result, None);
+        keep_previous_review(old, &mut result);
         result["reviewError"] =
             json!("担当または対象版が未確認のためレビュー工程を再確認できません");
     } else if let Some(thread) = worker["thread"].as_str() {
-        if let Some(snapshot) = reviews {
-            let target = if pr.is_empty() {
-                obs::local_target(&entry, key, &worker)
-            } else {
-                Some(result["pr"].clone())
-            };
-            if let Some(target) = target {
-                result["review"] = crew_review(snapshot, key, thread, &target);
-                result["reviewChecked"] = json!(OffsetDateTime::now_utc().format(&Rfc3339)?);
-            }
+        let target = if pr.is_empty() {
+            obs::local_target(&entry, key, &worker)
         } else {
-            keep_previous_review(old, &mut result, None);
-            result["reviewError"] = json!("レビュー工程を取得できません");
+            Some(result["pr"].clone())
+        };
+        if let Some(target) = target {
+            if let Ok(review) = crew_review(key, thread, &target) {
+                result["review"] = review;
+                result["reviewChecked"] = json!(OffsetDateTime::now_utc().format(&Rfc3339)?);
+            } else {
+                result["reviewError"] = json!("レビュー工程を取得できません");
+            }
         }
     }
+
     if let Some(ref rec) = record
         && rec["outcome"] == "stopped"
     {
@@ -679,12 +566,13 @@ pub(crate) fn observe(
             && ["失敗", "拒否", "未送信"]
                 .iter()
                 .any(|s| reason.contains(s))
-            && result["review"]["status"] != "waiting"
+            && matches!(result["review"]["status"].as_str(), None | Some("unknown"))
         {
             result["review"] = json!({"status":"failed","stage":reason});
             result.as_object_mut().map(|m| m.remove("reviewError"));
         }
     }
+
     if entry["kind"].as_str().unwrap_or("implementation") == "implementation"
         && entry["completion_target"].as_str().unwrap_or("draft_pr") == "draft_pr"
         && result["pr"]["state"] == "OPEN"
@@ -703,6 +591,7 @@ pub(crate) fn observe(
         );
         merge(&mut result, &assessment);
     }
+
     Ok(result)
 }
 
@@ -711,45 +600,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn review_requires_matching_version_and_unique_evidence() {
-        let pr = json!({"url":"https://github.com/a/b/pull/1","head":"head","base":"base"});
-        let review = json!({"worker":"worker","reviewer":"reviewer","head":"head","base":"a".repeat(40),"matchesHead":true,
-            "requestConfirmed":true,"turn":"completed","verdict":"lgtm","source":"record","at":123});
-        let evidence = json!({"task":"a/b#1","pr":pr["url"],"head":"head","base":"base","independentReviews":[review]});
-        assert_eq!(
-            crew_review(&json!({"evidence":[evidence]}), "gh:a/b#1", "worker", &pr)["verdict"],
-            "passed"
-        );
-        assert_eq!(
-            crew_review(
-                &json!({"evidence":[evidence,evidence]}),
-                "gh:a/b#1",
-                "worker",
-                &pr
-            )["verdict"],
-            "unknown"
-        );
-        assert_eq!(
-            crew_review(&json!({"evidence":[]}), "gh:a/b#1", "worker", &pr)["verdict"],
-            "unknown"
-        );
+    fn crew_verdict_is_bound_to_the_requested_review() {
+        let target = json!({"url":"https://github.com/a/b/pull/1","head":"a".repeat(40)});
+        let review = json!({"task":"gh:a/b#1","worker":"worker","reviewer":"reviewer",
+            "pr":target["url"],"head":target["head"],"base":"b".repeat(40),"status":"answered","verdict":"lgtm"});
+        let display = |r: &Value| display_review(r, "gh:a/b#1", "worker", &target);
+        assert_eq!(display(&review)["verdict"], "passed");
+
+        for (key, value) in [
+            ("task", "gh:a/b#2"),
+            ("worker", "other"),
+            ("reviewer", "worker"),
+            ("pr", "other"),
+            ("head", &"c".repeat(40)),
+            ("base", ""),
+            ("status", "waiting"),
+        ] {
+            let mut invalid = review.clone();
+            invalid[key] = json!(value);
+            assert_eq!(display(&invalid)["verdict"], "unknown", "{key}");
+        }
     }
 
     #[test]
-    fn only_a_confirmed_independent_review_is_waiting() {
-        let pr = json!({"url":"https://github.com/a/b/pull/1","head":"head","base":"base"});
-        let stage = |reviewer: &str, confirmed: bool, head: &str| {
-            let review = json!({"worker":"worker","reviewer":reviewer,"head":head,"base":"b".repeat(40),
-                "matchesHead":true,"requestConfirmed":confirmed,"turn":"inProgress","verdict":"not_recorded"});
-            let evidence = json!({"task":"a/b#1","pr":pr["url"],"head":"head","base":"base","independentReviews":[review]});
-            crew_review(&json!({"evidence":[evidence]}), "gh:a/b#1", "worker", &pr)
-        };
-        let ongoing = stage("reviewer", true, "head");
-        assert_eq!(ongoing["status"], "waiting");
-        assert_eq!(ongoing["verdict"], "unknown");
-        assert_eq!(stage("worker", true, "head")["status"], "unknown");
-        assert_eq!(stage("reviewer", false, "head")["status"], "unknown");
-        assert_eq!(stage("reviewer", true, "old")["status"], "unknown");
+    fn local_review_displays_progress_and_requested_changes() {
+        let target = json!({"url":null,"head":"a".repeat(40)});
+        let mut review = json!({"task":"manual:local","worker":"w","reviewer":"r","pr":null,
+            "head":target["head"],"base":"b".repeat(40),"status":"waiting","verdict":"unknown"});
+        assert_eq!(
+            display_review(&review, "manual:local", "w", &target)["status"],
+            "waiting"
+        );
+
+        review["status"] = json!("answered");
+        review["verdict"] = json!("changes");
+        assert_eq!(
+            display_review(&review, "manual:local", "w", &target)["verdict"],
+            "changes"
+        );
     }
 
     #[test]

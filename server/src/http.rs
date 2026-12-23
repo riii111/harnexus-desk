@@ -36,6 +36,7 @@ fn render(mut plan: Value) -> Result<String> {
     ensure!(!items.is_empty(), "empty plan");
     let key =
         Regex::new(r"^(?:gh:[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*|manual:[a-z0-9-]+)$")?;
+
     let mut seen = HashSet::new();
     for item in items.iter() {
         let id = item["key"].as_str().context("invalid key")?;
@@ -69,6 +70,7 @@ fn render(mut plan: Value) -> Result<String> {
             );
         }
     }
+
     items.sort_by_key(|item| item["rank"].as_u64());
     Ok(include_str!("../static/picker.html")
         .replace("/*PLAN*/", &plan.to_string().replace('<', r"\u003c")))
@@ -102,6 +104,7 @@ pub(crate) fn picker(path: &Path) -> Result<()> {
         let done = Arc::new(Notify::new());
         let stop = done.clone();
         let url = format!("http://{host}{path}");
+
         let router = Router::new().fallback(move |req: Request| {
             let page = page.clone();
             let valid = req.method() == Method::GET
@@ -136,12 +139,14 @@ struct Report {
 fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"error":message}))).into_response()
 }
+
 async fn handle(State(report): State<Report>, req: Request) -> Response {
     let denied = || error(StatusCode::FORBIDDEN, "アクセスできません");
     let missing = || error(StatusCode::NOT_FOUND, "見つかりません");
     if !exactly(req.headers(), header::HOST, &report.host) {
         return denied();
     }
+
     let uri = req.uri().to_string();
     let Some(name) = uri.strip_prefix(&report.prefix) else {
         return if req.method() == Method::POST {
@@ -161,6 +166,7 @@ async fn handle(State(report): State<Report>, req: Request) -> Response {
             _ => missing(),
         };
     }
+
     if req.method() != Method::POST
         || !exactly(
             req.headers(),
@@ -171,6 +177,7 @@ async fn handle(State(report): State<Report>, req: Request) -> Response {
     {
         return denied();
     }
+
     let invalid = || error(StatusCode::CONFLICT, "入力を確認してください");
     let Ok(bytes) = to_bytes(req.into_body(), 32768).await else {
         return invalid();
@@ -179,6 +186,7 @@ async fn handle(State(report): State<Report>, req: Request) -> Response {
         return invalid();
     };
     let name = name.to_owned();
+
     match spawn_blocking(move || app.action(&name, &data)).await {
         Ok(Ok(result)) => Json(result).into_response(),
         Ok(Err(e)) if e.is::<rusqlite::Error>() => invalid(),
@@ -206,6 +214,7 @@ pub(crate) fn serve(app: App, metadata: &Path) -> Result<()> {
             file,
             &json!({"url":url,"report":app.report_path,"pid":std::process::id()}),
         )?;
+
         app.refresh(true);
         let router = Router::new()
             .fallback(handle)
@@ -213,6 +222,7 @@ pub(crate) fn serve(app: App, metadata: &Path) -> Result<()> {
             .layer(axum::middleware::map_response(|response: Response| async {
                 secure(response)
             }));
+
         announce(&url)?;
         axum::serve(listener, router).await?;
         Ok(())
@@ -222,6 +232,7 @@ pub(crate) fn serve(app: App, metadata: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn picker_orders_and_escapes_plan() -> Result<()> {
         let item = json!({"key":"gh:a/b#1","kind":"research","group":"group","task":"</script><script>alert(1)</script>","rank":2,"reason":"test","status":"追加候補"});

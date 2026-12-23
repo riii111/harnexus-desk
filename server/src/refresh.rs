@@ -1,13 +1,14 @@
 use crate::{App, prstate, rows, store, string};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
-use std::{collections::HashMap, sync::atomic::Ordering, thread};
+use std::{collections::HashMap, io::Write, sync::atomic::Ordering, thread};
 
 fn changes(old: &Value, new: &Value) -> Vec<&'static str> {
     let mut labels = vec![];
     if old.is_null() {
         return labels;
     }
+
     let before = &old["worker"];
     let after = &new["worker"];
     if (old.get("completion").is_some() || before["turn"] != "completed")
@@ -19,12 +20,14 @@ fn changes(old: &Value, new: &Value) -> Vec<&'static str> {
             _ => "到達点の確認状況",
         });
     }
+
     if (old.get("question").is_some() || before["turn"] != "completed")
         && new.get("question").is_some()
         && (old["question"] != new["question"] || old["questionKind"] != new["questionKind"])
     {
         labels.push("確認事項");
     }
+
     if after["turn"] == "completed"
         && after["report"].as_str().is_some_and(|s| !s.is_empty())
         && (before["turn"] != "completed"
@@ -43,6 +46,7 @@ impl App {
         if self.refreshing.swap(true, Ordering::AcqRel) {
             return;
         }
+
         let app = self.clone();
         if let Err(error) = self
             .db()
@@ -52,6 +56,7 @@ impl App {
             let _ = writeln!(std::io::stderr(), "朝報の更新を開始できません: {error}");
             return;
         }
+
         thread::spawn(move || {
             let result = app.refresh_items(initial);
             let reset = app
@@ -67,15 +72,10 @@ impl App {
     fn refresh_items(&self, initial: bool) -> Result<()> {
         let report = self.report()?;
         let items = report["items"].as_array().context("items")?;
-        let reviews = if items.is_empty() {
-            None
-        } else {
-            prstate::crew_states().ok()
-        };
         let mut merged = vec![];
         let mut recent = vec![];
         let queue = std::sync::Mutex::new(items.iter());
-        let reviews = reviews.as_ref();
+
         thread::scope(|scope| -> Result<()> {
             let workers = (0..4.min(items.len()))
                 .map(|_| {
@@ -86,7 +86,7 @@ impl App {
                                 break;
                             };
                             let key = string(item, "key")?;
-                            match self.refresh_item(item, reviews) {
+                            match self.refresh_item(item) {
                                 Ok((is_merged, labels)) => results.push((key, is_merged, labels)),
                                 Err(_) => store::snapshot_error(
                                     &self.db()?,
@@ -99,6 +99,7 @@ impl App {
                     })
                 })
                 .collect::<Vec<_>>();
+
             for worker in workers {
                 for (key, is_merged, labels) in worker
                     .join()
@@ -114,6 +115,7 @@ impl App {
             }
             Ok(())
         })?;
+
         self.refresh_graph(&report, items)?;
         store::setting(&self.db()?, "recentMerged", &json!(merged))?;
         store::setting(&self.db()?, "recentChanges", &json!(recent))?;
@@ -121,11 +123,7 @@ impl App {
         self.dispatch_questions()
     }
 
-    fn refresh_item(
-        &self,
-        item: &Value,
-        reviews: Option<&Value>,
-    ) -> Result<(bool, Vec<&'static str>)> {
+    fn refresh_item(&self, item: &Value) -> Result<(bool, Vec<&'static str>)> {
         let key = string(item, "key")?;
         let mut db = self.db()?;
         let old = rows(&db, "SELECT data FROM snapshots WHERE item=?", [key])?
@@ -138,7 +136,8 @@ impl App {
             "SELECT worker,turn,data FROM assessments WHERE item=?",
             [key],
         )?;
-        let new = prstate::observe(&self.desk, item, &old, reviews, &assessments)?;
+
+        let new = prstate::observe(&self.desk, item, &old, &assessments)?;
         store::snapshot(&mut db, key, &new, string(&new, "checked")?)?;
         Ok((
             old["pr"]["state"].is_string()
@@ -157,6 +156,7 @@ impl App {
                 |row| row.get::<_, String>(0),
             )
             .map(|s| serde_json::from_str(&s))??;
+
         let mut urls = HashMap::new();
         let mut snapshots = HashMap::new();
         for row in rows(&db, "SELECT * FROM snapshots", [])? {
@@ -175,6 +175,7 @@ impl App {
                 snapshots.insert(url.to_ascii_lowercase(), snapshot);
             }
         }
+
         let mut entries = graph_entries(report, items, &urls);
         if entries.len() > 1 {
             for entry in &mut entries {
@@ -185,7 +186,6 @@ impl App {
     }
 }
 
-use std::io::Write;
 fn graph_entries(report: &Value, items: &[Value], urls: &HashMap<String, String>) -> Vec<Value> {
     if let Some(entries) = report["prGraph"].as_array() {
         return entries
@@ -199,6 +199,7 @@ fn graph_entries(report: &Value, items: &[Value], urls: &HashMap<String, String>
             })
             .collect();
     }
+
     let mut entries: Vec<Value> = vec![];
     for item in items {
         let Some(url) = item["key"].as_str().and_then(|key| urls.get(key)) else {
@@ -215,6 +216,7 @@ fn graph_entries(report: &Value, items: &[Value], urls: &HashMap<String, String>
                 entries.push(json!({"url":url,"dependsOn":[]}));
                 entries.len() - 1
             });
+
         let deps = entries[idx]["dependsOn"].as_array_mut().unwrap();
         for dep in item["dependencies"].as_array().into_iter().flatten() {
             if let Some(target) = dep.as_str().and_then(|k| urls.get(k))
@@ -243,6 +245,7 @@ fn update_entry(
             .is_some_and(|s| s.eq_ignore_ascii_case(&url))
     });
     let merged = old.filter(|v| v["snapshot"]["state"] == "MERGED");
+
     let snapshot = snapshots
         .get(&url.to_ascii_lowercase())
         .cloned()
@@ -282,6 +285,7 @@ mod tests {
     #[test]
     fn graph_uses_only_registered_links_and_verified_versions() -> Result<()> {
         let report = json!({"prGraph":[{"url":"one","dependsOn":["two"],"snapshot":{"state":"MERGED"},"title":"untrusted"}]});
+
         let mut entries = graph_entries(&report, &[], &HashMap::new());
         assert_eq!(entries[0], json!({"url":"one","dependsOn":["two"]}));
         let live = HashMap::from([("one".to_owned(), json!({"state":"OPEN"}))]);

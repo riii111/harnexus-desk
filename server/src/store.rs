@@ -72,6 +72,7 @@ pub(crate) fn connect(path: &Path) -> Result<Connection> {
         .open(path)?;
     file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     drop(file);
+
     let db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(10))?;
     initialize(&db)?;
@@ -80,6 +81,7 @@ pub(crate) fn connect(path: &Path) -> Result<Connection> {
 
 fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(SCHEMA)?;
+
     for (table, column, alter) in [
         (
             "questions",
@@ -195,6 +197,7 @@ pub(crate) fn reserve(
         }
         return Ok(false);
     }
+
     tx.execute("INSERT INTO consultations (id,item,worker,head,body,mode,state,turn,answer,created,baseline,pr,decision,base,wire_format) VALUES (?,?,?,?,?,?,'reserved',NULL,NULL,?,?,?,NULL,?,?)",
         params![id,item,worker,head,body,mode,now()?,baseline,pr,base,wire_format])?;
     if let Some((turn, qid, data)) = question {
@@ -216,6 +219,7 @@ fn finish_delivery(db: &Connection, id: &str) -> Result<()> {
         AND (w.worker IS NULL OR w.worker=c.worker))",
         [id],
     )?;
+
     let answer: Option<Option<String>> = db
         .query_row("SELECT answer FROM questions WHERE pending=?", [id], |r| {
             r.get(0)

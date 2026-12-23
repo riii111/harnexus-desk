@@ -74,6 +74,7 @@ impl App {
         if body.trim().is_empty() || !matches!(mode, "質問" | "修正依頼" | "相談") {
             bail!("相談内容を入力してください");
         }
+
         let db = self.db()?;
         let existing = crate::rows(
             &db,
@@ -109,6 +110,7 @@ impl App {
             }
             return Ok(json!({"id":ident,"reused":true}));
         }
+
         let snap: Option<(String, Option<String>)> = db
             .query_row(
                 "SELECT data,error FROM snapshots WHERE item=?",
@@ -142,6 +144,7 @@ impl App {
         {
             bail!("担当のターンが変わりました。更新してください");
         }
+
         let pr_url = entry["pr"].as_str().filter(|s| !s.is_empty());
         if pr_url.unwrap_or_default() != old["pr"]["url"].as_str().unwrap_or_default() {
             bail!("対象PRが変わりました。更新してください");
@@ -152,6 +155,7 @@ impl App {
         {
             bail!("対象版が変わりました。更新して差分を確認してください");
         }
+
         let head = current.as_ref().and_then(|p| p["head"].as_str());
         let base = current.as_ref().and_then(|p| p["base"].as_str());
         let thread_id = worker["thread"].as_str().context("担当が変わりました")?;
@@ -159,6 +163,7 @@ impl App {
         if question.is_some() && worker["turnId"].as_str() != Some(baseline.as_str()) {
             bail!("担当のターンが変わりました。更新してください");
         }
+
         drop(db);
         let mut db = self.db()?;
         // A fast reply may release the worker before another request reserves it.
@@ -175,6 +180,7 @@ impl App {
                 anyhow::anyhow!("同じ担当への相談が未完了です")
             } else { e })?;
         tx.commit()?;
+
         if created {
             let app = self.clone();
             let args = (
@@ -192,6 +198,7 @@ impl App {
                 });
             }
         }
+
         Ok(json!({"id":ident,"reused":!created}))
     }
 
@@ -200,6 +207,7 @@ impl App {
         if outcome == "sent" && turn.as_deref() == Some(baseline) {
             outcome = "unknown".into();
         }
+
         store::delivery(&mut self.db()?, ident, &outcome, turn.as_deref())?;
         if should_poll(&outcome, "raw") {
             self.start_poll(ident);
