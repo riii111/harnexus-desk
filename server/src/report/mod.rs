@@ -1,6 +1,6 @@
-mod report;
+mod store;
+mod validation;
 
-use report::validate;
 use std::fs;
 
 use std::path::PathBuf;
@@ -21,7 +21,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::{net::TcpListener, sync::Mutex};
 
-use crate::{RUNTIME, common_store, http};
+use crate::{RUNTIME, http};
+use validation::validate;
 
 #[derive(Parser)]
 struct Args {
@@ -220,15 +221,14 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
         };
         let current = report["tasks"].as_array().is_some_and(|tasks| {
             tasks.iter().any(|task| {
-                common_store::target_id(task).as_deref() == Some(target)
-                    && task["revision"] == revision
+                store::target_id(task).as_deref() == Some(target) && task["revision"] == revision
             })
         });
         if !current {
             return StatusCode::CONFLICT.into_response();
         }
 
-        return match common_store::mark_read(&server.desk, target, revision) {
+        return match store::mark_read(&server.desk, target, revision) {
             Ok(()) => Json(json!({})).into_response(),
             Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         };
@@ -238,9 +238,9 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
     }
 
     match name.as_str() {
-        "" => Html(include_str!("../static/report.html")).into_response(),
+        "" => Html(include_str!("../../static/report.html")).into_response(),
         "state" => match server.source.read(false).await {
-            Ok(report) => common_store::seen(&server.desk, &report).map_or_else(
+            Ok(report) => store::seen(&server.desk, &report).map_or_else(
                 |_| {
                     (
                         StatusCode::SERVICE_UNAVAILABLE,
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn completion_targets_include_merge_and_unverified_unknown() -> Result<()> {
         let mut report: Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/common-report/report.json"
+            "../../../tests/fixtures/common-report/report.json"
         ))?;
         for target in ["research", "implementation", "draft_pr", "merge"] {
             report["tasks"][0]["completion"]["target"] = json!(target);
@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn goal_evidence_accepts_legacy_null_and_rejects_invalid_shapes() -> Result<()> {
         let mut report: Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/common-report/report.json"
+            "../../../tests/fixtures/common-report/report.json"
         ))?;
 
         validate(&report)?;
@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn updated_at_is_required_and_accepts_only_null_or_rfc3339() -> Result<()> {
         let mut report: Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/common-report/report.json"
+            "../../../tests/fixtures/common-report/report.json"
         ))?;
 
         validate(&report)?;
