@@ -3,8 +3,11 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
+  inputs.rust-overlay.url = "github:oxalica/rust-overlay";
+  inputs.rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
+
   outputs =
-    { nixpkgs, ... }:
+    { nixpkgs, rust-overlay, ... }:
     {
       devShells =
         nixpkgs.lib.genAttrs
@@ -17,11 +20,16 @@
           (
             system:
             let
-              pkgs = nixpkgs.legacyPackages.${system};
+              pkgs = import nixpkgs {
+                inherit system;
+                overlays = [ rust-overlay.overlays.default ];
+              };
+              rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
             in
             {
-              default = pkgs.mkShellNoCC {
+              default = pkgs.mkShell {
                 packages = with pkgs; [
+                  rust
                   git
                   lefthook
                   python3

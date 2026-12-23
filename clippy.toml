@@ -1,0 +1,7 @@
+msrv = "1.100"
+allow-dbg-in-tests = true
+too-many-arguments-threshold = 8
+absolute-paths-allowed-crates = [
+    "anyhow", "axum", "time", "clap", "core", "libc", "regex", "rusqlite",
+    "serde_json", "std", "tempfile", "tokio", "uuid",
+]

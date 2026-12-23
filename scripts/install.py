@@ -1,50 +1,50 @@
-"""Install the committed Desk runtime without modifying the checkout."""
+"""Build a committed revision and atomically switch both Desk commands."""
 
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-FILES = (
-    "picker/dispatch-picker.py",
-    "static/picker.html",
-    "morning/morning-report.py",
-    "morning/morning_delivery.py",
-    "morning/morning_observe.py",
-    "morning/morning_store.py",
-    "static/morning.html",
-)
 COMMANDS = ("harnexus-desk-morning-report", "harnexus-desk-dispatch-picker")
 
 
 def install(repo, root, bin_dir):
-    root.mkdir(parents=True, exist_ok=True)
-    revision = subprocess.check_output(
-        ["git", "rev-parse", "--verify", "HEAD^{commit}"], cwd=repo, text=True
-    ).strip()
-    launcher = subprocess.check_output(
-        ["git", "cat-file", "blob", f"{revision}:scripts/launcher.py"], cwd=repo
-    )
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=repo)
+
+    revision = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    launcher = git("cat-file", "blob", f"{revision}:scripts/launcher.py")
     compile(launcher, "launcher.py", "exec")
+    entrypoint = git("cat-file", "blob", f"{revision}:scripts/entrypoint.py")
+    compile(entrypoint, "entrypoint.py", "exec")
+    root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         stage = Path(tmp)
+        source = stage / "source"
+        files = git(
+            "ls-tree", "-rz", "--name-only", revision, "--",
+            "server/src", "server/static", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
+        )
+        for name in files.decode().split("\0"):
+            if name:
+                target = source / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(git("cat-file", "blob", f"{revision}:{name}"))
+
+        build = stage / "target"
+        subprocess.run(
+            ["cargo", "build", "--locked", "--release", "--target-dir", str(build)],
+            cwd=source, check=True,
+        )
         app = stage / "server"
         app.mkdir()
-        for name in FILES:
-            data = subprocess.check_output(
-                ["git", "cat-file", "blob", f"{revision}:server/{name}"], cwd=repo
-            )
-            if not data.strip():
-                raise ValueError(f"Empty application file: {name}")
-            if name.endswith(".py"):
-                compile(data, name, "exec")
-            target = app / name
-            target.parent.mkdir(exist_ok=True)
-            target.write_bytes(data)
+        shutil.copy2(build / "release/harnexus-desk", app / "harnexus-desk")
+        subprocess.run([app / "harnexus-desk", "morning", "--help"], check=True,
+                       stdout=subprocess.DEVNULL)
 
-        # 既存のランチャーも current 直下を参照するため、起動用のパスを維持する。
-        for entry in ("morning/morning-report.py", "picker/dispatch-picker.py"):
-            (app / Path(entry).name).symlink_to(entry)
+        for entry in ("morning-report.py", "dispatch-picker.py"):
+            (app / entry).write_bytes(entrypoint)
 
         bin_dir.mkdir(parents=True, exist_ok=True)
         for command in COMMANDS:
@@ -58,7 +58,6 @@ def install(repo, root, bin_dir):
                 finally:
                     temp_command.unlink(missing_ok=True)
 
-        # Running reports can still open their own templates after an update.
         release = root / f"{revision}-{stage.name}"
         link = stage / "current"
         link.symlink_to(release.name, target_is_directory=True)

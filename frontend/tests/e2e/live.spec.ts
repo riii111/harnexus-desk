@@ -255,6 +255,9 @@ test("live page uses isolated server data and preserves drafts", async ({ page }
     await expect(page.locator("#modal")).toContainText("相談を保存しました");
 
     await page.locator("#modal").getByRole("button", { name: "閉じる" }).click();
+    await page.route("**/refresh", (route) =>
+      route.fulfill({ status: 409, json: { error: "fixture blocks external actions" } }),
+    );
     await page.getByRole("button", { name: "更新", exact: true }).click();
 
     await expect(page.getByRole("alert")).toContainText("fixture blocks external actions");

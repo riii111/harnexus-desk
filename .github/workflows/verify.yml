@@ -14,6 +14,10 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
       - run: python3 -m unittest discover -s tests
       - run: npm ci --ignore-scripts
         working-directory: frontend
