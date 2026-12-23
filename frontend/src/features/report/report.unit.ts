@@ -121,6 +121,25 @@ test("draft, review and CI reflect the observed stage", () => {
   );
   assert.equal(row({ question: null, prRequired: true }).status, "PR未作成");
   assert.equal(row({ question: null, handoff: { state: "claimed" } }).column, "work");
+
+  const needsReview = row({
+    ...obs,
+    pr: { ...pr, draft: true, ciState: "success" },
+    completion: "unknown",
+    completionReason: "統括役が現行headの独立レビューを確認",
+  });
+
+  assert.equal(needsReview.column, "work");
+  assert.equal(needsReview.priority[0], "統括確認待ち");
+  assert.equal(needsReview.summary, "統括役が現行headの独立レビューを確認");
+  assert.equal(
+    row({ ...needsReview.item.observation, handoff: { state: "stopped" } }).column,
+    "stopped",
+  );
+  assert.equal(
+    row({ ...needsReview.item.observation, handoff: { state: "delivery_unknown" } }).column,
+    "stopped",
+  );
 });
 
 test("stale labels use each source's own timestamp", () => {

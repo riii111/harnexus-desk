@@ -38,8 +38,8 @@ elif name == "harnexus-crew" and args[:2] == ["state", "--request"]:
 elif name == "gh-loupe" and args[:2] == ["pr", "overview"]:
     url = args[2]
     emit({"data": {"pullRequest": {
-        "url": url, "headRefOid": head, "baseRefOid": "b"*40, "state": "OPEN",
-        "isDraft": False, "mergeStateStatus": "DIRTY", "reviewDecision": None,
+        "url": url, "headRefOid": head, "baseRefOid": "b"*40, "state": config.get("prState", "OPEN"),
+        "isDraft": config.get("draft", False), "mergeStateStatus": config.get("merge", "DIRTY"), "reviewDecision": None,
     }, "checks": {"required": 1}}, "observedAt": "2026-01-01T00:00:00Z"})
 elif name == "gh-loupe" and args[:2] == ["pr", "checks"]:
     check = {"bucket": "pass", "state": "SUCCESS"} if completed else {"bucket": "fail", "state": "FAILURE"}
@@ -65,7 +65,9 @@ elif name == "harnexus" and args == ["call"]:
             result = {"outcome": "completed", "commit": "a" * 40,
                       "tests": {"status": "passed", "evidence": "cargo test"}}
             if config.get("stopped"):
-                result.update(outcome="stopped", reason="CI待機の期限切れ")
+                result.update(outcome="stopped", reason=config.get("reason", "CI待機の期限切れ"))
+            if config.get("questionKnown"):
+                result["question"] = None
             turns[0].update(status="completed", items=[
                 {"type": "agentMessage", "phase": "final_answer", "text": "朝報結果: " + json.dumps(result)}
             ])

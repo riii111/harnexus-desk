@@ -185,6 +185,9 @@ export function describe(state: Report, item: Item) {
     if (column === "work" && item.observation?.review?.status === "waiting") {
       return ["レビュー待ち", false];
     }
+    if (column === "work" && item.observation?.completion === "unknown" && !active) {
+      return ["統括確認待ち", false];
+    }
     if (column === "ci" && item.observation?.draftPhase === "ci_pending") return ["CI待ち", false];
 
     return [labels[column], column === "stopped"];
@@ -204,6 +207,12 @@ export function describe(state: Report, item: Item) {
     if (!item.error && obs.draftPhase === "ci_pending") return "ci";
     if (["sent", "claimed"].includes(obs.handoff?.state ?? "")) return "work";
     if (item.error || obs.reviewError || !questionKnown) return "stopped";
+    if (
+      obs.completion === "unknown" &&
+      !["stopped", "delivery_unknown"].includes(obs.handoff?.state ?? "")
+    ) {
+      return "work";
+    }
     if (
       p?.state === "OPEN" &&
       !p.draft &&
@@ -234,7 +243,7 @@ export function describe(state: Report, item: Item) {
           ? "統括役が報告・コミット・検証結果を照合"
           : handoff?.state === "sent"
             ? "統括役が報告・コミット・検証結果を照合予定"
-            : item.observation?.review?.stage
+            : item.observation?.completionReason || item.observation?.review?.stage
         : column === "stopped"
           ? item.observation?.review?.status === "failed"
             ? item.observation.review.stage

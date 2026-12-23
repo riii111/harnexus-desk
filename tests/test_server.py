@@ -129,7 +129,9 @@ class ServerTest(unittest.TestCase):
             for ident in ("resolved", "open"):
                 db.execute("INSERT INTO questions(item,worker,turn,id,data) VALUES (?,?,?,?,?)",
                            (self.key, "w", "t", ident, json.dumps({"id": ident})))
+        self.assertEqual(json.loads(self.cli("consultation-list"))[0]["id"], "consult")
         self.cli("consultation-resolve", "consult", body="別経路で回答し反映済み")
+        self.assertEqual(json.loads(self.cli("consultation-list")), [])
         self.cli("question-resolve", self.key, "w", "t", "resolved", body="別経路で回答し反映済み")
         self.cli("question-resolve", self.key, "w", "t", "open", body="", ok=False)
         with sqlite3.connect(self.path) as db:
@@ -188,6 +190,7 @@ class ServerTest(unittest.TestCase):
 
     def test_ci_timeout_reassessed_and_new_head_does_not_inherit_evidence(self):
         import sys
+        import shutil
 
         url = "https://github.com/example/desk/pull/1"
         head, base = "a" * 40, "b" * 40
@@ -200,7 +203,9 @@ class ServerTest(unittest.TestCase):
         (self.root / "requests/manual_fixture.json").write_text(json.dumps(
             {"taskId": "manual/fixture", "documentRefs": [], "completionTarget": "implementation"}))
         config = self.root / "fixture-config.json"
-        config.write_text(json.dumps({"delay": False, "stopped": True, "ci": "pending"}))
+        settings = {"delay": False, "stopped": True, "ci": "pending", "draft": True,
+                    "merge": "CLEAN", "questionKnown": True}
+        config.write_text(json.dumps(settings))
         self.env["DESK_FIXTURE_ROOT"] = str(self.root)
         stub = self.root / "cmd"
         stub.write_text(f"#!{sys.executable}\n" + (ROOT / "tests/fixtures/desk_stub.py").read_text())
@@ -211,26 +216,52 @@ class ServerTest(unittest.TestCase):
             {"worker": "fixture-worker", "reviewer": "reviewer", "task": self.key, "pr": url,
              "head": head, "base": base, "status": "answered", "verdict": "lgtm"}))
         self.serve()
+        def column():
+            program = """import {describe} from './frontend/src/features/report/report.ts';
+import fs from 'node:fs';
+const state=JSON.parse(fs.readFileSync(0));
+console.log(describe(state,state.items[0]).column);"""
+            result = subprocess.run([shutil.which("node"), "--input-type=module", "-e", program],
+                                    cwd=ROOT, input=self.request("state")[1], capture_output=True,
+                                    check=True)
+            return result.stdout.decode().strip()
+
         initial = json.loads(self.request("state")[1])["items"][0]["observation"]
         self.assertEqual(initial["worker"]["completionTarget"], "implementation")
         self.assertNotEqual(initial.get("completion"), "verified")
         entry.update(completion_target="draft_pr", attempts=[{"result": "continue_sent"}])
         ledger.write_text(json.dumps(entry))
-        config.write_text(json.dumps({"delay": False, "stopped": True, "ci": "pending",
-                                      "scope": "draft_pr"}))
+        settings["scope"] = "draft_pr"
+        config.write_text(json.dumps(settings))
         self.assertEqual(self.refresh_observation()["draftPhase"], "ci_pending")
-        config.write_text(json.dumps({"delay": False, "stopped": True, "completed": True,
-                                      "scope": "draft_pr"}))
+        self.assertEqual(column(), "ci")
+        settings.update(completed=True, ci="success")
+        config.write_text(json.dumps(settings))
         self.assertEqual(self.refresh_observation()["completion"], "verified")
-        config.write_text(json.dumps({"delay": False, "stopped": True, "completed": True,
-                                      "head": "c" * 40, "scope": "draft_pr"}))
+        self.assertEqual(column(), "done")
+        settings["head"] = "c" * 40
+        config.write_text(json.dumps(settings))
         current = self.refresh_observation()
         self.assertEqual(current["review"]["verdict"], "unknown")
         self.assertEqual(current["completion"], "unknown")
+        self.assertNotEqual(column(), "done")
         entry["completion_target"] = "merge"
         ledger.write_text(json.dumps(entry))
-        config.write_text(json.dumps({"delay": False, "completed": True, "scope": "draft_pr"}))
+        settings.update(head=head, stopped=False)
+        config.write_text(json.dumps(settings))
         self.assertNotEqual(self.refresh_observation().get("completion"), "verified")
+        settings.update(stopped=True, ci="pending")
+        config.write_text(json.dumps(settings))
+        self.assertEqual(self.refresh_observation()["draftPhase"], "ci_pending")
+        self.assertEqual(column(), "ci")
+        settings.update(ci="success", prState="MERGED", draft=False)
+        config.write_text(json.dumps(settings))
+        self.refresh_observation()
+        self.assertEqual(column(), "done")
+        settings["reason"] = "必須チェックの照合保留。秘密情報が差分に残っているため作業を停止"
+        config.write_text(json.dumps(settings))
+        self.assertEqual(self.refresh_observation()["completion"], "stopped")
+        self.assertEqual(column(), "stopped")
 
     def refresh_observation(self):
         self.assertEqual(self.request("refresh", "{}")[0], 200)

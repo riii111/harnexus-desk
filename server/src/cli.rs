@@ -63,6 +63,7 @@ enum Operation {
         turn: String,
     },
     QuestionList,
+    ConsultationList,
     ConsultationResolve {
         id: String,
     },
@@ -203,18 +204,15 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
         Operation::Serve => serve_local(&args.desk, &args.report, &thread)?,
         Operation::Start => start_server(&args.desk, &args.report)?,
         Operation::QuestionList => {
+            list_questions(&path)?;
+        }
+        Operation::ConsultationList => {
             let db = store::connect(&path)?;
-            let mut list = rows(
+            let list = rows(
                 &db,
-                "SELECT * FROM questions WHERE state IN ('open','claimed') ORDER BY rowid",
+                "SELECT c.id,c.item,c.worker,c.turn,c.state,c.decision FROM consultations c LEFT JOIN consultation_resolutions r ON c.id=r.id WHERE c.decision IS NOT NULL AND c.state IN ('unread','read') AND r.id IS NULL ORDER BY c.created",
                 [],
             )?;
-            for row in &mut list {
-                row["data"] = serde_json::from_str(string(&row["data"]))?;
-                row.as_object_mut()
-                    .context("確認事項が不正です")?
-                    .remove("draft");
-            }
             print_json(&json!(list))?;
         }
         Operation::ConsultationResolve { id } => {
@@ -289,6 +287,22 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
         operation => reconcile(operation, &report, &path)?,
     }
     Ok(())
+}
+
+fn list_questions(path: &Path) -> Result<()> {
+    let db = store::connect(path)?;
+    let mut list = rows(
+        &db,
+        "SELECT * FROM questions WHERE state IN ('open','claimed') ORDER BY rowid",
+        [],
+    )?;
+    for row in &mut list {
+        row["data"] = serde_json::from_str(string(&row["data"]))?;
+        row.as_object_mut()
+            .context("確認事項が不正です")?
+            .remove("draft");
+    }
+    print_json(&json!(list))
 }
 
 fn resolution_evidence() -> Result<String> {

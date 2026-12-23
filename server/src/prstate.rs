@@ -264,6 +264,18 @@ fn keep_previous_review(previous: &Value, current: &mut Value) {
     current["reviewChecked"] = previous["reviewChecked"].clone();
 }
 
+fn ci_wait_only(record: &Value) -> bool {
+    record["outcome"] == "stopped"
+        && matches!(
+            record["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .trim_end_matches(['。', '.']),
+            "CI待機の期限切れ" | "CI待機のタイムアウト" | "必須チェックの照合保留"
+        )
+}
+
 pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &Value) -> Value {
     if worker["turn"] != "completed"
         || matches!(worker["status"].as_str(), Some("active" | "inProgress"))
@@ -275,15 +287,7 @@ pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &
     }
 
     let reason = record["reason"].as_str().unwrap_or_default();
-    let timeout = record["outcome"] == "stopped"
-        && (reason.contains("CI") || reason.contains("必須チェック"))
-        && !["失敗", "拒否", "競合", "修正"]
-            .iter()
-            .any(|word| reason.contains(word))
-        && (reason.contains("期限")
-            || reason.contains("タイムアウト")
-            || reason.to_ascii_lowercase().contains("timeout")
-            || (reason.contains("照合") && reason.contains("保留")));
+    let timeout = ci_wait_only(record);
     if record["outcome"] == "stopped" && !timeout {
         return json!({"completion":"stopped","completionReason":reason});
     }
@@ -636,6 +640,27 @@ pub(crate) fn observe(
             },
         );
         merge(&mut result, &assessment);
+    } else if record.as_ref().is_some_and(ci_wait_only)
+        && result["workerError"].is_null()
+        && result["prError"].is_null()
+        && result["pr"]["ciError"].is_null()
+        && result["pr"]["ciStale"] != true
+    {
+        match result["pr"]["ciState"].as_str() {
+            Some("pending") if result["pr"]["state"] == "OPEN" => merge(
+                &mut result,
+                &json!({"completion":"unknown","completionReason":"CI待ち","draftPhase":"ci_pending"}),
+            ),
+            Some("success")
+                if matches!(result["pr"]["state"].as_str(), Some("OPEN" | "MERGED")) =>
+            {
+                merge(
+                    &mut result,
+                    &json!({"completion":"unknown","completionReason":"統括役が現在の到達点を確認"}),
+                );
+            }
+            _ => (),
+        }
     }
 
     Ok(result)
@@ -709,6 +734,11 @@ mod tests {
         let blocked = json!({"outcome":"stopped","reason":"CI失敗の修正と照合を保留"});
         assert_eq!(
             assess_draft(&worker, &blocked, &pr, &review)["completion"],
+            "stopped"
+        );
+        let mixed = json!({"outcome":"stopped","reason":"必須チェックの照合保留。秘密情報が差分に残っているため作業を停止"});
+        assert_eq!(
+            assess_draft(&worker, &mixed, &pr, &review)["completion"],
             "stopped"
         );
     }
