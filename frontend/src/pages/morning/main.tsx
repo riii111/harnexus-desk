@@ -123,7 +123,11 @@ function App() {
           }
         }}
       >
-        <DeskHeader title="朝のレポート" icon={<Sunrise />} theme={theme}>
+        <DeskHeader
+          title={snapshot.state.readOnly ? "作業レポート" : "朝のレポート"}
+          icon={<Sunrise />}
+          theme={theme}
+        >
           {snapshot.notice && (
             <small role="status" className="copy-notice">
               {snapshot.notice}
@@ -136,7 +140,11 @@ function App() {
                 ? new Date(snapshot.stamp).toLocaleString()
                 : "未確認"}
           </small>
-          <Button variant="outline" disabled={snapshot.state.refreshing} onClick={snapshot.refresh}>
+          <Button
+            variant="outline"
+            disabled={snapshot.state.refreshing || snapshot.state.readOnly}
+            onClick={snapshot.refresh}
+          >
             <RotateCw />
             更新
           </Button>
@@ -163,7 +171,7 @@ function App() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
-            <Button variant="outline" onClick={snapshot.scope}>
+            <Button variant="outline" disabled={snapshot.state.readOnly} onClick={snapshot.scope}>
               フィルター
             </Button>
             {snapshot.items.filter(
@@ -188,6 +196,9 @@ function App() {
             )}
           </div>
           {snapshot.failure && <p role="alert">{snapshot.failure}</p>}
+          {!!snapshot.state.legacy?.rejected && (
+            <p role="alert">対応を確認できない旧記録は旧画面に残っています。</p>
+          )}
           {map ? (
             <PrGraph
               entries={graph}
@@ -310,7 +321,7 @@ function App() {
           <div className="ml-auto">
             {done} / {visible.length} 完了
           </div>
-          <Button onClick={snapshot.team}>
+          <Button disabled={snapshot.state.readOnly} onClick={snapshot.team}>
             {snapshot.state.team?.some((row) => row.state === "unread")
               ? "統括役から回答"
               : "統括役に相談"}

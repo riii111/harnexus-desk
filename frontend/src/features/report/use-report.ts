@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { identity, type Report, type Choice, type Question } from "../../shared/api/report";
+import { project, type CommonReport } from "./common-report";
 import { columns, describe, empty } from "./report";
 import { useReportPolling } from "./use-report-polling";
 
@@ -59,7 +60,9 @@ export function useReport() {
   const load = useCallback(async () => {
     const seq = ++cache.request,
       revision = cache.revision;
-    const result = await request<Report>("state");
+    const result = await request<Report | { commonReport: CommonReport; legacy: Report["legacy"] }>(
+      "state",
+    );
     if (seq < cache.applied || revision !== cache.revision) return;
     cache.applied = seq;
     if (!result.ok) {
@@ -68,7 +71,10 @@ export function useReport() {
       return;
     }
     setLoadingError("");
-    const next = result.value;
+    const next =
+      "commonReport" in result.value
+        ? { ...project(result.value.commonReport), legacy: result.value.legacy }
+        : result.value;
     // A POST response may be lost after delivery. Only release the submitted edit.
     for (const [id, sent] of cache.pending) {
       const request = next.consultations.find((r) => r.id === id);

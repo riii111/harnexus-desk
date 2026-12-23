@@ -81,6 +81,14 @@ export type Item = {
   summary?: string;
   checked?: string;
   reportRecordedAt?: string;
+  common?: {
+    parentThreadId: string;
+    generation: string;
+    taskId: string;
+    target: string;
+    nextActor: string;
+    pullRequests: string[];
+  };
 };
 export type Choice = { choice?: string; other?: string };
 export type Option = { text: string; kind?: string; recommended?: boolean; reason?: string };
@@ -120,6 +128,19 @@ export type RequestRow = {
   base?: string;
 };
 export type Report = {
+  readOnly?: boolean;
+  legacy?: {
+    records: {
+      thread: string;
+      source_table: string;
+      source_key: string;
+      target: string;
+      kind: string;
+      data: Record<string, unknown>;
+    }[];
+    rejected: number;
+    seen: { target: string; revision: string }[];
+  };
   items: Item[];
   excluded: string[];
   hideDone?: boolean;

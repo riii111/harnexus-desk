@@ -20,7 +20,13 @@ export const columns: [string, string][] = [
 
 export function describe(state: Report, item: Item) {
   const requests = state.consultations.filter((r) => r.item === item.key);
-  const unread = requests.some((r) => r.state === "unread");
+  const unread =
+    requests.some((r) => r.state === "unread") ||
+    !!(
+      item.common &&
+      item.checked &&
+      !state.legacy?.seen.some((seen) => seen.target === item.key && seen.revision === item.checked)
+    );
   const questionText = (() => {
     const obs = item.observation || {},
       worker = obs.worker || {};
@@ -101,7 +107,9 @@ export function describe(state: Report, item: Item) {
     !item.error &&
     !item.observation?.workerError &&
     !item.observation?.reviewError &&
-    (item.observation?.pr?.state === "MERGED" || item.observation?.completion === "verified") &&
+    (item.common
+      ? item.observation?.completion === "verified"
+      : item.observation?.pr?.state === "MERGED" || item.observation?.completion === "verified") &&
     !waiting &&
     !questionRows.some((q) => q.state === "claimed") &&
     !active;
@@ -126,7 +134,8 @@ export function describe(state: Report, item: Item) {
     } else if (obs.prRequired && !obs.prUrl) parts.push("PR未作成");
     if (w.status === "active" || w.status === "inProgress") {
       parts.push(
-        (obs.workerError ? staleLabel("担当の状態", obs.workerChecked) : "") + "担当が対応中",
+        (obs.workerError ? staleLabel("担当の状態", obs.workerChecked) : "") +
+          (item.common?.nextActor === "統括役" ? "統括役が対応中" : "担当が対応中"),
       );
     }
     if (requests.some((r) => ["reserved", "unknown"].includes(r.state))) {

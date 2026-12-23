@@ -79,6 +79,24 @@ pub(crate) fn connect(path: &Path) -> Result<Connection> {
     Ok(db)
 }
 
+pub(crate) fn connect_common(path: &Path) -> Result<Connection> {
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)?;
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    drop(file);
+    let db = Connection::open(path)?;
+    db.busy_timeout(Duration::from_secs(10))?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS legacy_mapping (thread TEXT NOT NULL,item TEXT NOT NULL,target TEXT NOT NULL UNIQUE,PRIMARY KEY(thread,item));
+        CREATE TABLE IF NOT EXISTS legacy_records (thread TEXT NOT NULL,source_table TEXT NOT NULL,source_key TEXT NOT NULL,target TEXT NOT NULL,kind TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(thread,source_table,source_key));
+        CREATE TABLE IF NOT EXISTS common_seen (target TEXT PRIMARY KEY, revision TEXT NOT NULL);")?;
+    Ok(db)
+}
+
 fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(SCHEMA)?;
 

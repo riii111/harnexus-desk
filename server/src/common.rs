@@ -1,0 +1,299 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, ensure};
+use axum::{
+    Json, Router,
+    body::to_bytes,
+    extract::{Request, State},
+    http::{Method, StatusCode, header},
+    response::{Html, IntoResponse, Response},
+};
+use clap::Parser;
+use regex::Regex;
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+
+use crate::{RUNTIME, common_store, http};
+
+#[derive(Parser)]
+struct Args {
+    #[arg(long)]
+    input: PathBuf,
+    #[arg(long, default_value_os_t = default_desk())]
+    desk: PathBuf,
+}
+
+fn default_desk() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(
+        || PathBuf::from("agent-desk"),
+        |home| PathBuf::from(home).join("agent-desk"),
+    )
+}
+
+fn text<'a>(value: &'a Value, name: &str) -> Result<&'a str> {
+    value[name]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .with_context(|| format!("invalid {name}"))
+}
+
+fn optional_fields(value: &Value, strings: &[&str], booleans: &[&str]) -> Result<()> {
+    for field in strings {
+        ensure!(
+            value.get(field).is_none_or(Value::is_string),
+            "invalid {field}"
+        );
+    }
+    for field in booleans {
+        ensure!(
+            value.get(field).is_none_or(Value::is_boolean),
+            "invalid {field}"
+        );
+    }
+    Ok(())
+}
+
+fn validate_task(task: &Value) -> Result<()> {
+    for field in ["title", "group", "goal", "progress", "updatedAt"] {
+        text(task, field)?;
+    }
+    time::OffsetDateTime::parse(
+        text(task, "updatedAt")?,
+        &time::format_description::well_known::Rfc3339,
+    )?;
+    ensure!(
+        task["blocker"].is_null() || task["blocker"].is_string(),
+        "invalid blocker"
+    );
+    ensure!(
+        matches!(
+            task["nextActor"].as_str(),
+            Some("person" | "coordinator" | "worker" | "none" | "unknown")
+        ),
+        "invalid nextActor"
+    );
+    for field in ["artifacts", "validation"] {
+        ensure!(
+            task[field]
+                .as_array()
+                .is_some_and(|a| a.iter().all(Value::is_string)),
+            "invalid {field}"
+        );
+    }
+    let completion = &task["completion"];
+    ensure!(
+        matches!(
+            completion["target"].as_str(),
+            Some("research" | "implementation" | "draft_pr")
+        ),
+        "invalid target"
+    );
+    text(completion, "claimed")?;
+    ensure!(completion["verified"].is_boolean(), "invalid verification");
+    let questions = task["questions"].as_array().context("invalid questions")?;
+    let mut ids = HashSet::new();
+    for q in questions {
+        ensure!(ids.insert(text(q, "id")?), "duplicate question");
+        text(q, "text")?;
+        optional_fields(q, &["reason"], &[])?;
+        ensure!(
+            matches!(q["kind"].as_str(), Some("decision" | "action")),
+            "invalid kind"
+        );
+        ensure!(
+            matches!(q["recipient"].as_str(), Some("person" | "coordinator")),
+            "invalid recipient"
+        );
+        if let Some(options) = q.get("options") {
+            for option in options.as_array().context("invalid options")? {
+                text(option, "text")?;
+                optional_fields(option, &["reason"], &["recommended"])?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate(report: &Value) -> Result<()> {
+    ensure!(report["version"] == 1, "invalid version");
+    let tasks = report["tasks"].as_array().context("invalid tasks")?;
+    ensure!(
+        report.get("legacyMappings").is_none_or(Value::is_array),
+        "invalid legacyMappings"
+    );
+    let pr_url =
+        Regex::new(r"\Ahttps://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*\z")?;
+    let mut identities = HashSet::new();
+    let mut prs = HashMap::new();
+    for task in tasks {
+        let id = &task["identity"];
+        ensure!(
+            identities.insert((
+                text(id, "parentThreadId")?,
+                text(id, "generation")?,
+                text(id, "taskId")?
+            )),
+            "duplicate identity"
+        );
+        validate_task(task)?;
+        for pr in task["pullRequests"]
+            .as_array()
+            .context("invalid pull requests")?
+        {
+            let url = text(pr, "url")?;
+            optional_fields(pr, &["title", "error"], &["titleStale", "stale"])?;
+            if let Some(snapshot) = pr.get("snapshot") {
+                ensure!(snapshot.is_object(), "invalid snapshot");
+                optional_fields(
+                    snapshot,
+                    &["state", "head", "base", "merge", "ci", "reviewDecision"],
+                    &["draft", "ciStale"],
+                )?;
+            }
+            if let Some(branches) = pr.get("branches") {
+                ensure!(branches.is_object(), "invalid branches");
+                for field in ["baseRepository", "headRepository", "baseName", "headName"] {
+                    text(branches, field)?;
+                }
+                optional_fields(branches, &["title"], &[])?;
+            }
+            if let Some(stage) = pr.get("stage") {
+                ensure!(stage.is_object(), "invalid stage");
+                text(stage, "head")?;
+                text(stage, "label")?;
+            }
+            ensure!(pr_url.is_match(url), "invalid pull request URL");
+            let key = url.to_ascii_lowercase();
+            if let Some(previous) = prs.insert(key, pr) {
+                ensure!(previous == pr, "inconsistent pull request");
+            }
+        }
+    }
+    for pr in prs.values() {
+        if let Some(dependencies) = pr.get("dependsOn") {
+            for dep in dependencies.as_array().context("invalid dependencies")? {
+                let url = dep.as_str().context("invalid dependency")?;
+                ensure!(
+                    prs.contains_key(&url.to_ascii_lowercase())
+                        && !url.eq_ignore_ascii_case(text(pr, "url")?),
+                    "invalid dependency"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read(path: &Path) -> Result<Value> {
+    let bytes = fs::read(path)?;
+    ensure!(bytes.len() <= 10_000_000, "report too large");
+    let value = serde_json::from_slice(&bytes)?;
+    validate(&value)?;
+    Ok(value)
+}
+
+#[derive(Clone)]
+struct Server {
+    path: PathBuf,
+    desk: PathBuf,
+    host: String,
+    prefix: String,
+}
+
+async fn handle(State(server): State<Server>, req: Request) -> Response {
+    if !http::exactly(req.headers(), header::HOST, &server.host) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(name) = req.uri().path().strip_prefix(&server.prefix) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let name = name.to_owned();
+    if req.method() == Method::POST && name == "mark-read" {
+        if !http::exactly(
+            req.headers(),
+            header::ORIGIN,
+            &format!("http://{}", server.host),
+        ) || !http::exactly(req.headers(), header::CONTENT_TYPE, "application/json")
+        {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        let Ok(bytes) = to_bytes(req.into_body(), 4096).await else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        let Ok(data) = serde_json::from_slice::<Value>(&bytes) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        let (Some(target), Some(revision)) = (data["target"].as_str(), data["revision"].as_str())
+        else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        let Ok(report) = read(&server.path) else {
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        };
+        let current = report["tasks"].as_array().is_some_and(|tasks| {
+            tasks.iter().any(|task| {
+                common_store::target_id(task).as_deref() == Some(target)
+                    && task["updatedAt"] == revision
+            })
+        });
+        if !current {
+            return StatusCode::CONFLICT.into_response();
+        }
+        return match common_store::mark_read(&server.desk, target, revision) {
+            Ok(()) => Json(json!({})).into_response(),
+            Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        };
+    }
+    if req.method() != Method::GET {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match name.as_str() {
+        "" => Html(include_str!("../static/morning.html")).into_response(),
+        "state" => match read(&server.path) {
+            Ok(report) => common_store::migrate(&server.desk, &report).map_or_else(
+                |_| {
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Json(json!({"error":"記録を読み取れません"})),
+                    )
+                        .into_response()
+                },
+                |legacy| Json(json!({"commonReport":report,"legacy":legacy})).into_response(),
+            ),
+            Err(_) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error":"報告を読み取れません"})),
+            )
+                .into_response(),
+        },
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+pub(crate) fn run(args: &[String]) -> Result<()> {
+    let args = Args::parse_from(std::iter::once("report").chain(args.iter().map(String::as_str)));
+    let path = args.input.canonicalize()?;
+    read(&path)?;
+    RUNTIME.block_on(async {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let host = listener.local_addr()?.to_string();
+        let prefix = format!("{}/", http::token());
+        let url = format!("http://{host}{prefix}");
+        let router = Router::new()
+            .fallback(handle)
+            .with_state(Server {
+                path,
+                desk: args.desk,
+                host,
+                prefix,
+            })
+            .layer(axum::middleware::map_response(|response: Response| async {
+                http::secure(response)
+            }));
+        http::announce(&url)?;
+        axum::serve(listener, router).await?;
+        Ok(())
+    })
+}

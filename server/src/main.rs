@@ -1,5 +1,7 @@
 mod actions;
 mod cli;
+mod common;
+mod common_store;
 mod delivery;
 mod http;
 mod observe;
@@ -29,8 +31,9 @@ fn main() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.split_first() {
         Some((mode, args)) if mode == "morning" => cli::morning(args),
+        Some((mode, args)) if mode == "report" => common::run(args),
         Some((mode, [path])) if mode == "picker" => http::picker(Path::new(path)),
-        _ => bail!("usage: harnexus-desk morning --help | picker PLAN"),
+        _ => bail!("usage: harnexus-desk morning --help | report --help | picker PLAN"),
     }
 }
 
