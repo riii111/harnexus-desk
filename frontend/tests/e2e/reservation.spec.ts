@@ -227,3 +227,29 @@ test("editing keeps its original version across updates from another tab", async
     server.kill();
   }
 });
+
+test("candidate keys distinguish tasks with the same name", async ({ page }, info) => {
+  const { readFile, writeFile } = await import("node:fs/promises");
+  const snapshot = JSON.parse(await readFile("../tests/fixtures/reservation-preview.json", "utf8"));
+  snapshot.candidates[1].task = snapshot.candidates[0].task;
+  const path = info.outputPath("same-name.json");
+
+  await writeFile(path, JSON.stringify(snapshot));
+  const server = spawn("../target/debug/harnexus-desk", ["reservation-preview", path]);
+
+  try {
+    const url = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      once(server, "close").then(([code]) => {
+        throw Error(`preview exited: ${code}`);
+      }),
+    ]);
+
+    await page.goto(url);
+    await page.getByLabel("案件7を調査する gh:org/repo#7").check();
+
+    await expect(page.getByLabel("案件7を調査する manual:example")).toBeDisabled();
+  } finally {
+    server.kill();
+  }
+});

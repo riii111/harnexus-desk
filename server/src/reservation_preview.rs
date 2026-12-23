@@ -553,7 +553,13 @@ mod tests {
         assert_eq!(p.propose(&first_input)?, first);
         let mut conflict = first_input.clone();
         conflict["draft"]["stopCondition"] = json!("別の条件");
-        assert!(p.propose(&conflict).is_err());
+        assert_eq!(
+            p.propose(&conflict)
+                .err()
+                .context("expected conflict")?
+                .to_string(),
+            "operation_conflict"
+        );
         let second = p.propose(&json!({"operationId":Uuid::new_v4().to_string(),"key":"gh:org/repo#7","expectedRevision":first["revision"],"draft":draft()}))?;
         assert_eq!(p.propose(&first_input)?["status"], "unknown");
         assert_eq!(
@@ -565,7 +571,13 @@ mod tests {
         assert_eq!(p.cancel(&cancel_input)?, cancelled);
         let mut altered = cancel_input;
         altered["revision"] = json!("other");
-        assert!(p.cancel(&altered).is_err());
+        assert_eq!(
+            p.cancel(&altered)
+                .err()
+                .context("expected conflict")?
+                .to_string(),
+            "operation_conflict"
+        );
         Ok(())
     }
 }

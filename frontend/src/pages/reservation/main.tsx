@@ -220,7 +220,7 @@ function App() {
                       )
                     }
                   />
-                  {candidate.task}
+                  {candidate.task} <small>{candidate.key}</small>
                 </label>
               ))}
               <button
