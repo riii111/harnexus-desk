@@ -136,6 +136,23 @@ exec ''' + host_command + ''' "$@"
         ])
         self.assertEqual((self.root / "desk.sqlite3").read_bytes(), before)
 
+    @unittest.skipIf(HOST_SOURCE, "invalid host output is supplied by the stub")
+    def test_mismatched_host_identity_is_not_used_by_either_view(self):
+        self.request("select", {"keys": ["gh:org/repo#7"]})
+        draft = {"startsAt":"2030-01-01T06:00:00+09:00","endsAt":"2030-01-01T07:00:00+09:00","expiresAt":"2030-01-01T08:00:00+09:00","slotLimit":2,"continuationLimit":1,"target":"research","operations":["research"],"stopCondition":"調査完了"}
+        result = self.request("propose", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","expectedRevision":None,"draft":draft})
+        host_file = self.root / "host-fixture.json"
+        host = json.loads(host_file.read_text())
+        host["reservations"][result["reservationId"]]["proposal"]["taskId"] = "org/repo#8"
+        host_file.write_text(json.dumps(host))
+        with self.assertRaises(urllib.error.HTTPError) as failure:
+            self.request("state")
+        self.assertEqual(failure.exception.code, 503)
+        failure.exception.close()
+        listed = json.loads(self.reservation_list().stdout)["reservations"][0]
+        self.assertEqual(listed["status"], "unknown")
+        self.assertIsNone(listed["revision"])
+
     def test_lost_reply_is_reconciled_after_restart(self):
         self.request("select", {"keys": ["gh:org/repo#7"]})
         (self.root / "drop-response").touch()

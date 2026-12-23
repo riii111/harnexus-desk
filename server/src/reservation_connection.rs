@@ -50,6 +50,40 @@ fn fields(v: &Value, names: &[&str]) -> Result<()> {
     Ok(())
 }
 
+fn validate_reservation<'a>(
+    value: &'a Value,
+    id: &str,
+    item: &Value,
+    slot: &Value,
+) -> Result<(&'a str, &'a str)> {
+    ensure!(
+        value.get("error").is_none()
+            && value["reservationId"] == id
+            && value["proposal"]["taskId"] == item["taskId"]
+            && value["proposal"]["identities"] == item["identities"]
+            && value["proposal"]["slotId"] == *slot,
+        "reservation identity mismatch"
+    );
+    let revision = string(value, "revision")?;
+    let status = string(value, "status")?;
+    ensure!(
+        [
+            "awaiting_confirmation",
+            "parent_pending",
+            "ready",
+            "declined",
+            "consumed",
+            "cancelled",
+            "stopped",
+            "expired",
+            "unknown"
+        ]
+        .contains(&status),
+        "invalid status"
+    );
+    Ok((revision, status))
+}
+
 fn command(root: &Path, executable: &str, args: &[&str], input: &Value) -> Result<Value> {
     RUNTIME.block_on(async {
         tokio::time::timeout(Duration::from_secs(15), async {
@@ -152,40 +186,14 @@ impl ConnectionState {
                     continue;
                 }
             }
-            ensure!(
-                result.get("error").is_none() && result["reservationId"] == id,
-                "reservation unavailable"
-            );
             let item = self.preview.snapshot["candidates"]
                 .as_array()
                 .context("candidates")?
                 .iter()
                 .find(|v| v["key"] == key)
                 .context("candidate missing")?;
-            ensure!(
-                result["proposal"]["taskId"] == item["taskId"]
-                    && result["proposal"]["identities"] == item["identities"]
-                    && result["proposal"]["slotId"] == self.preview.snapshot["slot"]["id"],
-                "reservation identity mismatch"
-            );
-            string(&result, "revision")?;
-            let status = string(&result, "status")?;
-            ensure!(
-                [
-                    "awaiting_confirmation",
-                    "parent_pending",
-                    "ready",
-                    "declined",
-                    "consumed",
-                    "cancelled",
-                    "stopped",
-                    "expired",
-                    "unknown"
-                ]
-                .contains(&status),
-                "invalid status"
-            );
-            let mut value = result.clone();
+            validate_reservation(&result, &id, item, &self.preview.snapshot["slot"]["id"])?;
+            let mut value = result;
             value["operationId"] = json!("");
             value["sequence"] = json!(1);
             self.preview.reservations.insert(key, value);
@@ -627,24 +635,8 @@ fn list_entry(
             &json!({"reservationId":reservation}),
         );
         if let Ok(value) = response
-            && value["reservationId"] == reservation
-            && value["proposal"]["taskId"] == item["taskId"]
-            && value["proposal"]["identities"] == item["identities"]
-            && value["proposal"]["slotId"] == snapshot["slot"]["id"]
-            && let (Ok(found_revision), Ok(found_status)) =
-                (string(&value, "revision"), string(&value, "status"))
-            && [
-                "awaiting_confirmation",
-                "parent_pending",
-                "ready",
-                "declined",
-                "consumed",
-                "cancelled",
-                "stopped",
-                "expired",
-                "unknown",
-            ]
-            .contains(&found_status)
+            && let Ok((found_revision, found_status)) =
+                validate_reservation(&value, reservation, item, &snapshot["slot"]["id"])
         {
             version = json!(found_revision);
             found_status.clone_into(&mut status);
