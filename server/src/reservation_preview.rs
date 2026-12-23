@@ -22,7 +22,13 @@ struct Preview {
     snapshot: Value,
     selected: Option<Vec<String>>,
     reservations: HashMap<String, Value>,
-    operations: HashMap<String, Value>,
+    operations: HashMap<String, Operation>,
+}
+
+struct Operation {
+    kind: &'static str,
+    input: Value,
+    result: Value,
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> Result<&'a str> {
@@ -135,6 +141,20 @@ fn exact_fields(value: &Value, fields: &[&str]) -> Result<()> {
 }
 
 impl Preview {
+    fn retry(&self, id: &str, kind: &str, input: &Value) -> Result<Option<Value>> {
+        let Some(operation) = self.operations.get(id) else {
+            return Ok(None);
+        };
+        ensure!(
+            operation.kind == kind && operation.input == *input,
+            "operation_conflict"
+        );
+        let status = self.status(&json!({"operationId":id}))?;
+        let mut result = operation.result.clone();
+        result["status"] = status["status"].clone();
+        Ok(Some(result))
+    }
+
     fn available(&self) -> u64 {
         let slot = &self.snapshot["slot"];
         slot["limit"]
@@ -183,10 +203,9 @@ impl Preview {
         exact_fields(data, &["operationId", "key", "expectedRevision", "draft"])?;
         let operation_id = text(data, "operationId")?.to_owned();
         Uuid::parse_str(&operation_id)?;
-        ensure!(
-            !self.operations.contains_key(&operation_id),
-            "operation_conflict"
-        );
+        if let Some(result) = self.retry(&operation_id, "propose", data)? {
+            return Ok(result);
+        }
         let key = text(data, "key")?;
         ensure!(
             self.selected
@@ -265,8 +284,15 @@ impl Preview {
         let next = current.and_then(|v| v["sequence"].as_u64()).unwrap_or(0) + 1;
         let proposal = json!({"taskId":item["taskId"],"identities":item["identities"],"slotId":slot["id"],"startsAt":draft["startsAt"],"endsAt":draft["endsAt"],"expiresAt":draft["expiresAt"],"slotLimit":draft["slotLimit"],"continuationLimit":draft["continuationLimit"],"stopCondition":draft["stopCondition"],"target":target,"grant":{"purpose":item["grant"]["purpose"],"scope":item["grant"]["scope"],"repositories":item["grant"]["repositories"],"issues":item["grant"]["issues"],"operations":operations}});
         let request = json!({"operationId":operation_id,"reservationId":reservation_id,"expectedRevision":revision,"proposal":proposal});
-        let result = json!({"operationId":operation_id,"reservationId":reservation_id,"revision":format!("mock-{next}"),"status":"awaiting_confirmation","sequence":next,"request":request});
-        self.operations.insert(operation_id, result.clone());
+        let result = json!({"operationId":operation_id,"reservationId":reservation_id,"revision":format!("mock-{next}"),"status":"awaiting_confirmation","sequence":next,"proposal":proposal,"request":request});
+        self.operations.insert(
+            operation_id,
+            Operation {
+                kind: "propose",
+                input: data.clone(),
+                result: result.clone(),
+            },
+        );
         self.reservations.insert(key.to_owned(), result.clone());
         Ok(result)
     }
@@ -275,10 +301,9 @@ impl Preview {
         exact_fields(data, &["operationId", "key", "revision"])?;
         let operation_id = text(data, "operationId")?.to_owned();
         Uuid::parse_str(&operation_id)?;
-        ensure!(
-            !self.operations.contains_key(&operation_id),
-            "operation_conflict"
-        );
+        if let Some(result) = self.retry(&operation_id, "cancel", data)? {
+            return Ok(result);
+        }
         let key = text(data, "key")?;
         let current = self.reservations.get(key).context("not_found")?;
         ensure!(data["revision"] == current["revision"], "revision_changed");
@@ -298,8 +323,15 @@ impl Preview {
         } else {
             "cancelled"
         };
-        let result = json!({"operationId":operation_id,"reservationId":current["reservationId"],"revision":current["revision"],"status":status,"sequence":sequence,"request":{"operationId":operation_id,"reservationId":current["reservationId"],"revision":current["revision"]}});
-        self.operations.insert(operation_id, result.clone());
+        let result = json!({"operationId":operation_id,"reservationId":current["reservationId"],"revision":current["revision"],"status":status,"sequence":sequence,"proposal":current["proposal"],"request":{"operationId":operation_id,"reservationId":current["reservationId"],"revision":current["revision"]}});
+        self.operations.insert(
+            operation_id,
+            Operation {
+                kind: "cancel",
+                input: data.clone(),
+                result: result.clone(),
+            },
+        );
         self.reservations.insert(key.to_owned(), result.clone());
         Ok(result)
     }
@@ -308,7 +340,7 @@ impl Preview {
         let result = if data.get("operationId").is_some() {
             exact_fields(data, &["operationId"])?;
             let id = text(data, "operationId")?;
-            let operation = self.operations.get(id).context("not_found")?;
+            let operation = &self.operations.get(id).context("not_found")?.result;
             let current = self
                 .reservations
                 .values()
@@ -507,6 +539,33 @@ mod tests {
             "cancelled"
         );
         assert!(p.cancel(&json!({"operationId":Uuid::new_v4().to_string(),"key":"gh:org/repo#7","revision":cancelled["revision"]})).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn identical_operations_replay_without_overwriting_newer_versions() -> Result<()> {
+        let mut p = preview()?;
+        p.select(&json!({"keys":["gh:org/repo#7"]}))?;
+        let id = Uuid::new_v4().to_string();
+        let first_input =
+            json!({"operationId":id,"key":"gh:org/repo#7","expectedRevision":null,"draft":draft()});
+        let first = p.propose(&first_input)?;
+        assert_eq!(p.propose(&first_input)?, first);
+        let mut conflict = first_input.clone();
+        conflict["draft"]["stopCondition"] = json!("別の条件");
+        assert!(p.propose(&conflict).is_err());
+        let second = p.propose(&json!({"operationId":Uuid::new_v4().to_string(),"key":"gh:org/repo#7","expectedRevision":first["revision"],"draft":draft()}))?;
+        assert_eq!(p.propose(&first_input)?["status"], "unknown");
+        assert_eq!(
+            p.reservations["gh:org/repo#7"]["revision"],
+            second["revision"]
+        );
+        let cancel_input = json!({"operationId":Uuid::new_v4().to_string(),"key":"gh:org/repo#7","revision":second["revision"]});
+        let cancelled = p.cancel(&cancel_input)?;
+        assert_eq!(p.cancel(&cancel_input)?, cancelled);
+        let mut altered = cancel_input;
+        altered["revision"] = json!("other");
+        assert!(p.cancel(&altered).is_err());
         Ok(())
     }
 }

@@ -2,7 +2,29 @@ import { useEffect, useState } from "react";
 
 import type { ReservationCandidate } from "./conditions";
 
-export type Reservation = { revision: string; status: string; operationId: string };
+export type SavedProposal = {
+  slotId: string;
+  startsAt: string;
+  endsAt: string;
+  expiresAt: string;
+  slotLimit: number;
+  continuationLimit: number;
+  target: string;
+  stopCondition: string;
+  grant: {
+    purpose: string;
+    scope: string;
+    repositories: string[];
+    issues: string[];
+    operations: string[];
+  };
+};
+export type Reservation = {
+  revision: string;
+  status: string;
+  operationId: string;
+  proposal: SavedProposal;
+};
 export type Candidate = ReservationCandidate & { reservation: Reservation | null };
 export type Snapshot = {
   candidates: Candidate[];
@@ -33,9 +55,13 @@ export function useReservationState() {
     try {
       setSnapshot(await getState());
       setError("");
+
+      return true;
     } catch {
       setSnapshot(null);
       setError("状態を照会できません。操作はできません。");
+
+      return false;
     }
   }
 

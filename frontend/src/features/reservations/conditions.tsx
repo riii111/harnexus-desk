@@ -55,12 +55,39 @@ function complete(value: ReservationDraft): boolean {
 
 const targets = { research: "調査", implementation: "実装", draft_pr: "Draft PR" };
 
+type Slot = {
+  startsAt: string;
+  endsAt: string;
+  expiresAt: string;
+  limit: number;
+  maxContinuations: number;
+};
+
+function withinSlot(value: ReservationDraft, slot: Slot): boolean {
+  const start = Date.parse(value.startsAt);
+  const end = Date.parse(value.endsAt);
+  const expiry = Date.parse(value.expiresAt);
+
+  return (
+    complete(value) &&
+    start >= Date.parse(slot.startsAt) &&
+    start < end &&
+    end <= Date.parse(slot.endsAt) &&
+    end <= expiry &&
+    expiry <= Date.parse(slot.expiresAt) &&
+    Number(value.slotLimit) === slot.limit &&
+    Number(value.continuationLimit) <= slot.maxContinuations
+  );
+}
+
 export function ReservationConditions({
   candidate,
+  slot,
   pending,
   onPropose,
 }: {
   candidate: ReservationCandidate;
+  slot: Slot;
   pending: boolean;
   onPropose: (conditions: ReservationDraft) => void;
 }) {
@@ -165,7 +192,35 @@ export function ReservationConditions({
               </label>
             ))}
           </fieldset>
-          <button type="button" disabled={!complete(draft)} onClick={() => setReviewing(true)}>
+          {draft.slotLimit && Number(draft.slotLimit) !== slot.limit && (
+            <p role="alert">枠の上限には総上限 {slot.limit} を入力してください。</p>
+          )}
+          {draft.continuationLimit && Number(draft.continuationLimit) > slot.maxContinuations && (
+            <p role="alert">続行上限は {slot.maxContinuations} 以下にしてください。</p>
+          )}
+          {draft.startsAt &&
+            (Date.parse(draft.startsAt) < Date.parse(slot.startsAt) ||
+              Date.parse(draft.startsAt) >= Date.parse(slot.endsAt)) && (
+              <p role="alert">開始時刻は表示された枠の時間内にしてください。</p>
+            )}
+          {draft.endsAt &&
+            (Date.parse(draft.endsAt) > Date.parse(slot.endsAt) ||
+              (draft.startsAt && Date.parse(draft.endsAt) <= Date.parse(draft.startsAt))) && (
+              <p role="alert">終了時刻は開始時刻より後かつ枠の終了時刻以前にしてください。</p>
+            )}
+          {draft.expiresAt && Date.parse(draft.expiresAt) > Date.parse(slot.expiresAt) && (
+            <p role="alert">期限は {slot.expiresAt} 以前にしてください。</p>
+          )}
+          {draft.expiresAt &&
+            draft.endsAt &&
+            Date.parse(draft.expiresAt) < Date.parse(draft.endsAt) && (
+              <p role="alert">期限は終了時刻以降にしてください。</p>
+            )}
+          <button
+            type="button"
+            disabled={!withinSlot(draft, slot)}
+            onClick={() => setReviewing(true)}
+          >
             条件を確認
           </button>
         </>
