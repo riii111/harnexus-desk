@@ -265,15 +265,32 @@ fn keep_previous_review(previous: &Value, current: &mut Value) {
 }
 
 fn ci_wait_only(record: &Value) -> bool {
-    record["outcome"] == "stopped"
-        && matches!(
-            record["reason"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .trim_end_matches(['。', '.']),
-            "CI待機の期限切れ" | "CI待機のタイムアウト" | "必須チェックの照合保留"
-        )
+    if record["outcome"] != "stopped" {
+        return false;
+    }
+    let reason = record["reason"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .trim_end_matches(['。', '.']);
+    if reason == "必須チェックの照合保留" {
+        return true;
+    }
+    let Some(reason) = reason.strip_prefix("CI") else {
+        return false;
+    };
+    let reason = reason.trim();
+    let reason = reason
+        .strip_prefix("待機中")
+        .or_else(|| reason.strip_prefix("待機"))
+        .unwrap_or(reason)
+        .trim();
+    let reason = reason
+        .strip_prefix('の')
+        .or_else(|| reason.strip_prefix('に'))
+        .unwrap_or(reason)
+        .trim();
+    matches!(reason, "期限切れ" | "タイムアウト") || reason.eq_ignore_ascii_case("timeout")
 }
 
 pub(crate) fn assess_draft(worker: &Value, record: &Value, pr: &Value, review: &Value) -> Value {
@@ -737,6 +754,19 @@ mod tests {
             "stopped"
         );
         let mixed = json!({"outcome":"stopped","reason":"必須チェックの照合保留。秘密情報が差分に残っているため作業を停止"});
+        assert_eq!(
+            assess_draft(&worker, &mixed, &pr, &review)["completion"],
+            "stopped"
+        );
+        for reason in ["CI待機タイムアウト", "CI timeout", "CI待機中にタイムアウト"]
+        {
+            let waiting = json!({"outcome":"stopped","reason":reason,"commit":"head","tests":{"status":"passed","evidence":"checks"}});
+            assert_eq!(
+                assess_draft(&worker, &waiting, &pr, &review)["completion"],
+                "verified"
+            );
+        }
+        let mixed = json!({"outcome":"stopped","reason":"CI timeout; 配備権限がない"});
         assert_eq!(
             assess_draft(&worker, &mixed, &pr, &review)["completion"],
             "stopped"
