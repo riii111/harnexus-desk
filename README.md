@@ -38,3 +38,16 @@ Python 3 は導入と起動に使います。Rust のバージョンは rustup �
 朝報を使う前に、Crew を `harnexus-crew review-status` に対応した版に更新してください。
 監視設定は不要です。朝報は案件、担当、対象コミットを指定して Crew に判定を問い合わせます。
 判定を取得できない場合は独立レビューを未確認とし、Draft PR への到達を自動で確定しません。
+
+## 別経路で解決した相談を記録する
+
+同じ朝報の起動時に指定した `--desk` と `--report` を付けて `harnexus-desk-morning-report` を実行します。
+`consultation-list` は未解決の相談、`question-list` は未解決の確認事項を表示します。
+対象と解決の根拠を確認してから、各項目を個別に記録してください。
+
+```sh
+printf '%s' '回答と反映の根拠' | harnexus-desk-morning-report --desk DESK --report REPORT consultation-resolve ID
+printf '%s' '回答と反映の根拠' | harnexus-desk-morning-report --desk DESK --report REPORT question-resolve KEY WORKER TURN ID
+```
+
+相談の解決を記録しても未読の回答は履歴に残ります。ほかの確認事項はそれぞれ対応してください。
