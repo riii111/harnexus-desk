@@ -1,6 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -14,14 +17,20 @@ use clap::Parser;
 use regex::Regex;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::Mutex};
 
 use crate::{RUNTIME, common_store, http};
 
 #[derive(Parser)]
 struct Args {
-    #[arg(long)]
-    input: PathBuf,
+    #[arg(long, conflicts_with = "parent", required_unless_present = "parent")]
+    input: Option<PathBuf>,
+    #[arg(long, requires = "generation")]
+    parent: Option<String>,
+    #[arg(long, requires = "parent")]
+    generation: Option<String>,
+    #[arg(long, requires = "parent")]
+    selection: Option<PathBuf>,
     #[arg(long, default_value_os_t = default_desk())]
     desk: PathBuf,
 }
@@ -100,6 +109,14 @@ fn validate_task(task: &Value) -> Result<()> {
         completion["target"] != "unknown" || completion["verified"] == false,
         "unknown target cannot be verified"
     );
+    if let Some(coverage) = task.get("coverage") {
+        ensure!(
+            coverage
+                .as_object()
+                .is_some_and(|values| values.values().all(Value::is_string)),
+            "invalid task coverage"
+        );
+    }
     let questions = task["questions"].as_array().context("invalid questions")?;
     let mut ids = HashSet::new();
     for q in questions {
@@ -131,6 +148,19 @@ fn validate(report: &Value) -> Result<()> {
         report.get("legacyMappings").is_none_or(Value::is_array),
         "invalid legacyMappings"
     );
+    if let Some(coverage) = report.get("coverage") {
+        ensure!(coverage.is_object(), "invalid coverage");
+        optional_fields(coverage, &["parentTasks"], &[])?;
+        if let Some(unmatched) = coverage.get("legacyUnmatched") {
+            for item in unmatched
+                .as_array()
+                .context("invalid unmatched selection")?
+            {
+                text(item, "reportThread")?;
+                text(item, "item")?;
+            }
+        }
+    }
     let pr_url =
         Regex::new(r"\Ahttps://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*\z")?;
     let mut identities = HashSet::new();
@@ -236,10 +266,9 @@ fn revision(task: &Value) -> Result<String> {
     Ok(format!("sha256:{:x}", Sha256::digest(text.as_bytes())))
 }
 
-fn read(path: &Path) -> Result<Value> {
-    let bytes = fs::read(path)?;
+fn parse(bytes: &[u8]) -> Result<Value> {
     ensure!(bytes.len() <= 10_000_000, "report too large");
-    let mut value: Value = serde_json::from_slice(&bytes)?;
+    let mut value: Value = serde_json::from_slice(bytes)?;
     validate(&value)?;
     for task in value["tasks"].as_array_mut().context("invalid tasks")? {
         task["revision"] = json!(revision(task)?);
@@ -248,8 +277,102 @@ fn read(path: &Path) -> Result<Value> {
 }
 
 #[derive(Clone)]
+enum Source {
+    File(PathBuf),
+    Crew {
+        parent: String,
+        generation: String,
+        selection: Option<Arc<tempfile::NamedTempFile>>,
+        selected: Option<HashSet<String>>,
+        cache: Arc<Mutex<CrewCache>>,
+    },
+}
+
+#[derive(Default)]
+struct CrewCache {
+    completed: Option<Instant>,
+    report: Option<Value>,
+}
+
+impl Source {
+    async fn read(&self, fresh: bool) -> Result<Value> {
+        match self {
+            Self::File(path) => parse(&fs::read(path)?),
+            Self::Crew {
+                parent,
+                generation,
+                selection,
+                selected,
+                cache,
+            } => {
+                let requested = Instant::now();
+                let mut cache = cache.lock().await;
+                if cache.completed.is_some_and(|completed| {
+                    if fresh {
+                        completed >= requested
+                    } else {
+                        completed.elapsed() < Duration::from_secs(10)
+                    }
+                }) {
+                    return cache.report.clone().context("Crew report unavailable");
+                }
+                let result: Result<Value> = async {
+                    let mut command = tokio::process::Command::new("harnexus-crew");
+                    command.args(["reports", "--parent", parent, "--generation", generation]);
+                    if let Some(file) = selection {
+                        command.arg("--selection").arg(file.path());
+                    }
+                    let output = tokio::time::timeout(
+                        Duration::from_secs(60),
+                        command.kill_on_drop(true).output(),
+                    )
+                    .await??;
+                    ensure!(output.status.success(), "Crew report unavailable");
+                    let report = parse(&output.stdout)?;
+                    ensure!(
+                        report["coverage"]["parentTasks"].is_string()
+                            && report["coverage"]["legacyUnmatched"].is_array(),
+                        "Crew coverage unavailable"
+                    );
+                    ensure!(
+                        report["tasks"].as_array().is_some_and(|tasks| tasks
+                            .iter()
+                            .all(|task| task["coverage"].is_object())),
+                        "Crew task coverage unavailable"
+                    );
+                    ensure!(
+                        report["tasks"].as_array().is_some_and(|tasks| tasks
+                            .iter()
+                            .all(|task| task["identity"]["parentThreadId"] == *parent
+                                && task["identity"]["generation"] == *generation)),
+                        "Crew report identity mismatch"
+                    );
+                    if let Some(selected) = selected {
+                        ensure!(
+                            report["tasks"]
+                                .as_array()
+                                .is_some_and(|tasks| tasks.iter().all(|task| {
+                                    task["identity"]["taskId"]
+                                        .as_str()
+                                        .is_some_and(|id| selected.contains(id))
+                                })),
+                            "Crew report selection mismatch"
+                        );
+                    }
+                    Ok(report)
+                }
+                .await;
+                cache.completed = Some(Instant::now());
+                cache.report = result.as_ref().ok().cloned();
+                result
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Server {
-    path: PathBuf,
+    source: Source,
     desk: PathBuf,
     host: String,
     prefix: String,
@@ -282,7 +405,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
         else {
             return StatusCode::BAD_REQUEST.into_response();
         };
-        let Ok(report) = read(&server.path) else {
+        let Ok(report) = server.source.read(true).await else {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         };
         let current = report["tasks"].as_array().is_some_and(|tasks| {
@@ -304,7 +427,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
     }
     match name.as_str() {
         "" => Html(include_str!("../static/morning.html")).into_response(),
-        "state" => match read(&server.path) {
+        "state" => match server.source.read(false).await {
             Ok(report) => common_store::migrate(&server.desk, &report).map_or_else(
                 |_| {
                     (
@@ -327,8 +450,51 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
 
 pub(crate) fn run(args: &[String]) -> Result<()> {
     let args = Args::parse_from(std::iter::once("report").chain(args.iter().map(String::as_str)));
-    let path = args.input.canonicalize()?;
-    read(&path)?;
+    let source = if let Some(path) = args.input {
+        Source::File(path.canonicalize()?)
+    } else {
+        let parent = args.parent.context("parent is required")?;
+        let generation = args.generation.context("generation is required")?;
+        let id = Regex::new(r"\A[A-Za-z0-9_-]{1,128}\z")?;
+        ensure!(
+            id.is_match(&parent) && id.is_match(&generation),
+            "invalid parent or generation"
+        );
+        let (selection, selected) = if let Some(path) = args.selection {
+            let bytes = fs::read(path)?;
+            ensure!(bytes.len() <= 1_000_000, "selection too large");
+            let value: Value = serde_json::from_slice(&bytes)?;
+            text(&value, "reportThread")?;
+            let mut selected = HashSet::new();
+            for item in value["items"].as_array().context("invalid selection")? {
+                text(item, "item")?;
+                if let Some(identity) = item.get("identity").filter(|value| !value.is_null()) {
+                    ensure!(
+                        identity["parentThreadId"] == parent
+                            && identity["generation"] == generation,
+                        "selection identity mismatch"
+                    );
+                    ensure!(
+                        selected.insert(text(identity, "taskId")?.to_owned()),
+                        "duplicate selection"
+                    );
+                }
+            }
+            let mut snapshot = tempfile::NamedTempFile::new()?;
+            snapshot.write_all(&bytes)?;
+            (Some(Arc::new(snapshot)), Some(selected))
+        } else {
+            (None, None)
+        };
+        Source::Crew {
+            parent,
+            generation,
+            selection,
+            selected,
+            cache: Arc::default(),
+        }
+    };
+    RUNTIME.block_on(source.read(false))?;
     RUNTIME.block_on(async {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let host = listener.local_addr()?.to_string();
@@ -337,7 +503,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         let router = Router::new()
             .fallback(handle)
             .with_state(Server {
-                path,
+                source,
                 desk: args.desk,
                 host,
                 prefix,

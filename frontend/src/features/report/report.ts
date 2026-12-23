@@ -240,6 +240,8 @@ export function describe(state: Report, item: Item) {
     if (["sent", "claimed"].includes(obs.handoff?.state ?? "")) return "work";
     if (item.error || obs.reviewError || !questionKnown) return "stopped";
     if (item.common) {
+      if (!pulls.length && obs.completion === "unknown") return "work";
+
       return pendingPulls.length > 0 && pendingPulls.every(readyToMerge) ? "ci" : "stopped";
     }
     if (

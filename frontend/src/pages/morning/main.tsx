@@ -197,6 +197,11 @@ function App() {
             )}
           </div>
           {snapshot.failure && <p role="alert">{snapshot.failure}</p>}
+          {snapshot.state.warnings?.map((warning) => (
+            <p role="alert" key={warning}>
+              {warning}
+            </p>
+          ))}
           {!!snapshot.state.legacy?.rejected && (
             <p role="alert">対応を確認できない旧記録は旧画面に残っています。</p>
           )}
