@@ -137,25 +137,39 @@ pub(crate) fn save_draft(
     Ok(())
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Matches the persisted consultation fields."
-)]
+pub(crate) struct Consultation<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) item: &'a str,
+    pub(crate) worker: &'a str,
+    pub(crate) head: Option<&'a str>,
+    pub(crate) body: &'a str,
+    pub(crate) mode: &'a str,
+    pub(crate) baseline: Option<&'a str>,
+    pub(crate) pr: Option<&'a str>,
+    pub(crate) base: Option<&'a str>,
+    pub(crate) question: Option<(&'a str, &'a str, &'a str)>,
+    pub(crate) hold: bool,
+    pub(crate) wire_format: &'a str,
+}
+
 pub(crate) fn reserve(
     tx: &rusqlite::Transaction<'_>,
-    id: &str,
-    item: &str,
-    worker: &str,
-    head: Option<&str>,
-    body: &str,
-    mode: &str,
-    baseline: Option<&str>,
-    pr: Option<&str>,
-    base: Option<&str>,
-    question: Option<(&str, &str, &str)>,
-    hold: bool,
-    wire_format: &str,
+    consultation: &Consultation<'_>,
 ) -> Result<bool> {
+    let Consultation {
+        id,
+        item,
+        worker,
+        head,
+        body,
+        mode,
+        baseline,
+        pr,
+        base,
+        question,
+        hold,
+        wire_format,
+    } = *consultation;
     if [id, item, worker, body].iter().any(|s| s.trim().is_empty()) {
         bail!("missing consultation field");
     }
@@ -503,8 +517,21 @@ mod tests {
     fn reserve_test(db: &mut Connection, id: &str, item: &str, worker: &str) -> Result<bool> {
         let tx = db.transaction()?;
         let created = reserve(
-            &tx, id, item, worker, None, "question", "質問", None, None, None, None, false,
-            "legacy",
+            &tx,
+            &Consultation {
+                id,
+                item,
+                worker,
+                head: None,
+                body: "question",
+                mode: "質問",
+                baseline: None,
+                pr: None,
+                base: None,
+                question: None,
+                hold: false,
+                wire_format: "legacy",
+            },
         )?;
         tx.commit()?;
         Ok(created)

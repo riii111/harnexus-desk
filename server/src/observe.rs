@@ -292,6 +292,15 @@ pub(crate) fn owner(desk: &Path, key: &str, entry: &Value, path: &Path) -> Resul
     {
         bail!("担当の起動記録を照合できない");
     }
+    worker_snapshot(worker, entry, &request_data, &state)
+}
+
+fn worker_snapshot(
+    worker: &str,
+    entry: &Value,
+    request_data: &Value,
+    state: &Value,
+) -> Result<Value> {
     let sendable = state["autonomyGeneration"].is_null() || state["autonomyGeneration"] == "";
     let mut result = json!({"thread":worker,"sendable":sendable});
     if !sendable {
@@ -429,6 +438,10 @@ fn git(path: &Path, args: &[&str]) -> Option<String> {
         .map(|s| s.trim_end_matches('\n').to_owned())
 }
 fn checkout(entry: &Value, key: &str, cwd: &str) -> Option<PathBuf> {
+    static REPO: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z").expect("valid repo regex")
+    });
+
     let path = std::fs::canonicalize(cwd).ok()?;
     let home = std::env::var_os("HOME")?;
     let root = std::fs::canonicalize(PathBuf::from(home).join(".codex/worktrees")).ok()?;
@@ -440,9 +453,6 @@ fn checkout(entry: &Value, key: &str, cwd: &str) -> Option<PathBuf> {
             .and_then(|s| s.split_once('#'))
             .map(|(r, _)| r)
     })?;
-    static REPO: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z").expect("valid repo regex")
-    });
     if !REPO.is_match(repo) {
         return None;
     }
@@ -560,11 +570,12 @@ pub(crate) fn completion_evidence(
 }
 
 pub(crate) fn valid_questions(questions: &Value) -> bool {
+    static ID: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,128}\z").expect("valid id regex"));
+
     let Some(questions) = questions.as_array().filter(|a| a.len() <= 50) else {
         return false;
     };
-    static ID: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,128}\z").expect("valid id regex"));
     let mut ids = HashSet::new();
     for q in questions {
         let Some(id) = q["id"].as_str() else {
@@ -683,6 +694,9 @@ pub(crate) fn assess(
     record: &Value,
     previous: Option<&Value>,
 ) -> Option<Value> {
+    static ABBREV: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\b[0-9a-f]{7,40}\b").expect("valid commit regex"));
+
     if worker["turn"] != "completed"
         || one_of(&worker["status"], &["active", "inProgress"])
         || worker["turnId"].is_null()
@@ -721,8 +735,6 @@ pub(crate) fn assess(
     let commit = &record["commit"];
     let mut proof = completion_evidence(entry, key, worker, commit);
     let prior_turn = &worker["previousTurn"];
-    static ABBREV: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\b[0-9a-f]{7,40}\b").expect("valid commit regex"));
     if proof.is_none()
         && commit.as_str().is_some_and(|c| {
             SHA.is_match(c)

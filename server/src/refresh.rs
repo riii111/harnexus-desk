@@ -82,7 +82,11 @@ impl App {
                     scope.spawn(|| -> Result<Vec<_>> {
                         let mut results = vec![];
                         loop {
-                            let Some(item) = queue.lock().unwrap().next() else {
+                            let Some(item) = queue
+                                .lock()
+                                .map_err(|_| anyhow::anyhow!("更新キューを取得できません"))?
+                                .next()
+                            else {
                                 break;
                             };
                             let key = string(item, "key")?;
@@ -200,36 +204,34 @@ fn graph_entries(report: &Value, items: &[Value], urls: &HashMap<String, String>
             .collect();
     }
 
-    let mut entries: Vec<Value> = vec![];
+    let mut entries: Vec<(&str, Vec<&str>)> = Vec::new();
     for item in items {
         let Some(url) = item["key"].as_str().and_then(|key| urls.get(key)) else {
             continue;
         };
         let idx = entries
             .iter()
-            .position(|e| {
-                e["url"]
-                    .as_str()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(url))
-            })
+            .position(|(other, _)| other.eq_ignore_ascii_case(url))
             .unwrap_or_else(|| {
-                entries.push(json!({"url":url,"dependsOn":[]}));
+                entries.push((url, Vec::new()));
                 entries.len() - 1
             });
 
-        let deps = entries[idx]["dependsOn"].as_array_mut().unwrap();
+        let deps = &mut entries[idx].1;
         for dep in item["dependencies"].as_array().into_iter().flatten() {
             if let Some(target) = dep.as_str().and_then(|k| urls.get(k))
                 && !target.eq_ignore_ascii_case(url)
-                && !deps
-                    .iter()
-                    .any(|d| d.as_str().is_some_and(|s| s.eq_ignore_ascii_case(target)))
+                && !deps.iter().any(|d| d.eq_ignore_ascii_case(target))
             {
-                deps.push(json!(target));
+                deps.push(target);
             }
         }
     }
+
     entries
+        .into_iter()
+        .map(|(url, deps)| json!({"url":url,"dependsOn":deps}))
+        .collect()
 }
 
 fn update_entry(

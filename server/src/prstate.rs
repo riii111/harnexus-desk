@@ -2,6 +2,7 @@ use crate::{delivery, observe as obs};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::path::Path;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 fn query(program: &str, args: &[&str]) -> Result<Value> {
     let output = crate::command(program, args, None, 60)?;
@@ -84,6 +85,41 @@ fn display_review(review: &Value, key: &str, worker: &str, target: &Value) -> Va
     json!({"stage":stage,"status":status,"verdict":verdict,"reviewer":review["reviewer"],"base":review["base"],"head":review["head"]})
 }
 
+fn check_labels(rows: Option<&Vec<Value>>) -> Vec<&'static str> {
+    let mut labels = Vec::new();
+    if let Some(rows) = rows {
+        if rows
+            .iter()
+            .any(|r| r["bucket"] == "fail" && r["state"] != "CANCELLED")
+        {
+            labels.push("CI失敗");
+        }
+        if rows.iter().any(|r| r["state"] == "CANCELLED") {
+            labels.push("CIキャンセル");
+        }
+        if rows.iter().any(|r| r["state"] == "IN_PROGRESS") {
+            labels.push("CI実行中");
+        }
+        if rows.iter().any(|r| {
+            matches!(
+                r["state"].as_str(),
+                Some("QUEUED" | "WAITING" | "PENDING" | "REQUESTED")
+            )
+        }) {
+            labels.push("CI実行待ち");
+        }
+        if rows.iter().any(|r| {
+            !matches!(
+                r["bucket"].as_str(),
+                Some("pass" | "fail" | "pending" | "cancel" | "skipping")
+            )
+        }) {
+            labels.push("CI未確認");
+        }
+    }
+    labels
+}
+
 pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
     for _ in 0..2 {
         let first = query("gh-loupe", &["pr", "overview", url])?;
@@ -134,37 +170,7 @@ pub(crate) fn pr_snapshot(url: &str) -> Result<Value> {
             return Ok(out);
         }
 
-        let mut labels = Vec::new();
-        if let Some(rows) = rows {
-            if rows
-                .iter()
-                .any(|r| r["bucket"] == "fail" && r["state"] != "CANCELLED")
-            {
-                labels.push("CI失敗");
-            }
-            if rows.iter().any(|r| r["state"] == "CANCELLED") {
-                labels.push("CIキャンセル");
-            }
-            if rows.iter().any(|r| r["state"] == "IN_PROGRESS") {
-                labels.push("CI実行中");
-            }
-            if rows.iter().any(|r| {
-                matches!(
-                    r["state"].as_str(),
-                    Some("QUEUED" | "WAITING" | "PENDING" | "REQUESTED")
-                )
-            }) {
-                labels.push("CI実行待ち");
-            }
-            if rows.iter().any(|r| {
-                !matches!(
-                    r["bucket"].as_str(),
-                    Some("pass" | "fail" | "pending" | "cancel" | "skipping")
-                )
-            }) {
-                labels.push("CI未確認");
-            }
-        }
+        let mut labels = check_labels(rows);
 
         let (state, label) = match req {
             Some(req) if count.is_some_and(|n| n > 0 && n == req.len() as u64) => {
@@ -330,18 +336,15 @@ fn merge(target: &mut Value, fields: &Value) {
     }
 }
 
-pub(crate) fn observe(
+fn initial_snapshot(
     desk: &Path,
     item: &Value,
     old: &Value,
-    assessments: &[Value],
+    key: &str,
+    entry: &Value,
+    path: &Path,
+    pr: &str,
 ) -> Result<Value> {
-    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
-
-    let key = item["key"].as_str().context("案件のキーがありません")?;
-    let (entry, path) = obs::ledger(desk, key)?;
-    let pr = entry["pr"].as_str().unwrap_or_default();
-
     let mut unassigned = Value::Null;
     if entry["worker_thread"].is_null() && entry["status"] == "needs_decision" {
         let attempts = entry["attempts"].as_array().cloned().unwrap_or_default();
@@ -372,7 +375,7 @@ pub(crate) fn observe(
         "checked":OffsetDateTime::now_utc().format(&Rfc3339)?
     });
 
-    if let Ok(worker) = obs::owner(desk, key, &entry, &path) {
+    if let Ok(worker) = obs::owner(desk, key, entry, path) {
         result["worker"] = worker;
         result["workerChecked"] = json!(OffsetDateTime::now_utc().format(&Rfc3339)?);
     } else {
@@ -416,126 +419,165 @@ pub(crate) fn observe(
         }
     }
 
-    let mut worker = result["worker"].clone();
-    let mut record = None;
-    if result["workerError"].is_null() {
-        record = worker["report"].as_str().and_then(obs::result_record);
-        let mut manual = None;
-        for candidate in assessments {
-            if candidate["worker"] == worker["thread"]
-                && candidate["turn"] == worker["turnId"]
-                && let Some(parsed) = obs::result_record(&format!(
-                    "朝報結果: {}",
-                    candidate["data"].as_str().unwrap_or_default()
-                ))
-            {
-                manual = Some(parsed.clone());
-                if let Some(existing) = record.as_mut() {
-                    merge(existing, &parsed);
-                } else {
-                    record = Some(parsed);
-                }
-            }
+    Ok(result)
+}
+
+fn restore_local_completion(
+    entry: &Value,
+    key: &str,
+    worker: &Value,
+    old: &Value,
+    result: &mut Value,
+) {
+    let prior = &old["evidence"];
+    let same_checkout = worker["cwd"]
+        .as_str()
+        .and_then(|s| std::fs::canonicalize(s).ok())
+        .and_then(|p| p.to_str().map(|s| prior["checkout"] == s))
+        .unwrap_or(false);
+    if old["completion"] == "verified"
+        && !old["testEvidence"].is_null()
+        && prior["worker"] == worker["thread"]
+        && same_checkout
+        && prior["continuationCount"]
+            .as_u64()
+            .is_some_and(|n| n == worker["continuationCount"].as_u64().unwrap_or(0))
+        && entry["kind"].as_str().unwrap_or("implementation") == "implementation"
+        && entry["completion_target"].as_str().unwrap_or("draft_pr") == "implementation"
+    {
+        let mut proof_worker = worker.clone();
+        for (to, from) in [
+            ("turnId", "turn"),
+            ("turnStartedAt", "turnStartedAt"),
+            ("reportAt", "reportAt"),
+        ] {
+            proof_worker[to] = prior[from].clone();
         }
-        worker["completionTarget"] = json!(obs::completion_scope(&entry, &worker, manual.as_ref()));
-        if let Some(assessment) = obs::assess(
-            &entry,
-            key,
-            &worker,
-            record.as_ref().unwrap_or(&Value::Null),
-            Some(old),
-        ) {
-            merge(&mut result, &assessment);
-        } else if worker["turn"] == "completed" {
-            result["completionReason"] = json!("到達点と問いの有無を確認できません");
+        proof_worker["completionTarget"] = json!("implementation");
+        if let Some(proof) = obs::completion_evidence(entry, key, &proof_worker, &prior["commit"]) {
+            let commit = proof["commit"].as_str().unwrap_or_default();
+            result["completion"] = json!("verified");
+            result["completionReason"] = json!(format!(
+                "コミット確認済み {}",
+                commit.chars().take(12).collect::<String>()
+            ));
+            result["evidence"] = proof;
+            result["testEvidence"] = old["testEvidence"].clone();
         }
-        if let Some(ref rec) = record {
-            if !rec["questions"].is_null() {
-                result["questions"] = rec["questions"].clone();
-                result["question"] = Value::Null;
-            } else if let Some(q) = rec["question"].as_str() {
-                result["questions"] = json!([obs::legacy_question(
-                    q,
-                    rec["questionKind"].as_str().unwrap_or_default(),
-                    ""
-                )]);
-            }
-        }
-        if record.is_none()
-            && worker["turn"] == "completed"
-            && !matches!(worker["status"].as_str(), Some("active" | "inProgress"))
-        {
-            let (known, question, kind) =
-                delivery::question_state(worker["report"].as_str().unwrap_or_default());
-            if known {
-                result["question"] = json!(question);
-                result["questionKind"] = json!(kind);
-            }
-        }
-        if pr.is_empty() && record.as_ref().is_none_or(|r| r["outcome"].is_null()) {
-            let prior = &old["evidence"];
-            let same_checkout = worker["cwd"]
-                .as_str()
-                .and_then(|s| std::fs::canonicalize(s).ok())
-                .and_then(|p| p.to_str().map(|s| prior["checkout"] == s))
-                .unwrap_or(false);
-            if old["completion"] == "verified"
-                && !old["testEvidence"].is_null()
-                && prior["worker"] == worker["thread"]
-                && same_checkout
-                && prior["continuationCount"]
-                    .as_u64()
-                    .is_some_and(|n| n == worker["continuationCount"].as_u64().unwrap_or(0))
-                && entry["kind"].as_str().unwrap_or("implementation") == "implementation"
-                && entry["completion_target"].as_str().unwrap_or("draft_pr") == "implementation"
-            {
-                let mut proof_worker = worker.clone();
-                for (to, from) in [
-                    ("turnId", "turn"),
-                    ("turnStartedAt", "turnStartedAt"),
-                    ("reportAt", "reportAt"),
-                ] {
-                    proof_worker[to] = prior[from].clone();
-                }
-                proof_worker["completionTarget"] = json!("implementation");
-                if let Some(proof) =
-                    obs::completion_evidence(&entry, key, &proof_worker, &prior["commit"])
-                {
-                    let commit = proof["commit"].as_str().unwrap_or_default();
-                    result["completion"] = json!("verified");
-                    result["completionReason"] = json!(format!(
-                        "コミット確認済み {}",
-                        commit.chars().take(12).collect::<String>()
-                    ));
-                    result["evidence"] = proof;
-                    result["testEvidence"] = old["testEvidence"].clone();
-                }
-            }
-        }
-        if result["questions"].is_null() {
-            let legacy = result["question"].as_str().or_else(|| {
-                if result.get("question").is_none()
-                    && item["workerThread"] == worker["thread"]
-                    && item["workerTurn"] == worker["turnId"]
-                {
-                    item["question"].as_str()
-                } else {
-                    None
-                }
-            });
-            if let Some(q) = legacy {
-                result["questions"] = json!([obs::legacy_question(
-                    q,
-                    result["questionKind"]
-                        .as_str()
-                        .or_else(|| item["questionKind"].as_str())
-                        .unwrap_or_default(),
-                    item["questionReason"].as_str().unwrap_or_default()
-                )]);
-            }
-        }
-        result["worker"] = worker.clone();
     }
+}
+
+fn assess_worker(
+    entry: &Value,
+    key: &str,
+    item: &Value,
+    old: &Value,
+    assessments: &[Value],
+    result: &mut Value,
+) -> Option<Value> {
+    let mut worker = result["worker"].clone();
+    let mut record = worker["report"].as_str().and_then(obs::result_record);
+    let mut manual = None;
+    for candidate in assessments {
+        if candidate["worker"] == worker["thread"]
+            && candidate["turn"] == worker["turnId"]
+            && let Some(parsed) = obs::result_record(&format!(
+                "朝報結果: {}",
+                candidate["data"].as_str().unwrap_or_default()
+            ))
+        {
+            manual = Some(parsed.clone());
+            if let Some(existing) = record.as_mut() {
+                merge(existing, &parsed);
+            } else {
+                record = Some(parsed);
+            }
+        }
+    }
+    worker["completionTarget"] = json!(obs::completion_scope(entry, &worker, manual.as_ref()));
+    if let Some(assessment) = obs::assess(
+        entry,
+        key,
+        &worker,
+        record.as_ref().unwrap_or(&Value::Null),
+        Some(old),
+    ) {
+        merge(result, &assessment);
+    } else if worker["turn"] == "completed" {
+        result["completionReason"] = json!("到達点と問いの有無を確認できません");
+    }
+    if let Some(ref rec) = record {
+        if !rec["questions"].is_null() {
+            result["questions"] = rec["questions"].clone();
+            result["question"] = Value::Null;
+        } else if let Some(q) = rec["question"].as_str() {
+            result["questions"] = json!([obs::legacy_question(
+                q,
+                rec["questionKind"].as_str().unwrap_or_default(),
+                ""
+            )]);
+        }
+    }
+    if record.is_none()
+        && worker["turn"] == "completed"
+        && !matches!(worker["status"].as_str(), Some("active" | "inProgress"))
+    {
+        let (known, question, kind) =
+            delivery::question_state(worker["report"].as_str().unwrap_or_default());
+        if known {
+            result["question"] = json!(question);
+            result["questionKind"] = json!(kind);
+        }
+    }
+
+    if entry["pr"].as_str().unwrap_or_default().is_empty()
+        && record.as_ref().is_none_or(|r| r["outcome"].is_null())
+    {
+        restore_local_completion(entry, key, &worker, old, result);
+    }
+
+    if result["questions"].is_null() {
+        let legacy = result["question"].as_str().or_else(|| {
+            if result.get("question").is_none()
+                && item["workerThread"] == worker["thread"]
+                && item["workerTurn"] == worker["turnId"]
+            {
+                item["question"].as_str()
+            } else {
+                None
+            }
+        });
+        if let Some(q) = legacy {
+            result["questions"] = json!([obs::legacy_question(
+                q,
+                result["questionKind"]
+                    .as_str()
+                    .or_else(|| item["questionKind"].as_str())
+                    .unwrap_or_default(),
+                item["questionReason"].as_str().unwrap_or_default()
+            )]);
+        }
+    }
+    result["worker"] = worker;
+    record
+}
+
+pub(crate) fn observe(
+    desk: &Path,
+    item: &Value,
+    old: &Value,
+    assessments: &[Value],
+) -> Result<Value> {
+    let key = item["key"].as_str().context("案件のキーがありません")?;
+    let (entry, path) = obs::ledger(desk, key)?;
+    let pr = entry["pr"].as_str().unwrap_or_default();
+    let mut result = initial_snapshot(desk, item, old, key, &entry, &path, pr)?;
+    let record = if result["workerError"].is_null() {
+        assess_worker(&entry, key, item, old, assessments, &mut result)
+    } else {
+        None
+    };
+    let worker = result["worker"].clone();
 
     if !result["workerError"].is_null() || !result["prError"].is_null() {
         keep_previous_review(old, &mut result);

@@ -54,6 +54,117 @@ pub(crate) fn reconciliation_target(item: &Value, row: &Value) -> Option<(String
     ))
 }
 
+fn question_answer(data: &Value, question: &Value) -> Result<(String, bool)> {
+    let choice = data
+        .get("choice")
+        .map(|v| text(v, 4000))
+        .transpose()?
+        .unwrap_or_default()
+        .trim();
+    let other = data
+        .get("other")
+        .map(|v| text(v, 4000))
+        .transpose()?
+        .unwrap_or_default()
+        .trim();
+    let options = question["options"].as_array();
+    let (answer, hold) = if question["kind"] == "action" {
+        ("対応した", false)
+    } else if choice == "__hold__" {
+        ("保留する", true)
+    } else if choice == "__other__" || options.is_none_or(Vec::is_empty) {
+        (other, matches!(other, "保留" | "保留する"))
+    } else {
+        let selected = options
+            .and_then(|a| {
+                a.iter()
+                    .find(|v| v["text"].as_str().is_some_and(|s| s.trim() == choice))
+            })
+            .context("選択肢が一致しません")?;
+        (
+            choice,
+            selected["kind"] == "hold" || matches!(choice, "保留" | "保留する" | "一旦保留"),
+        )
+    };
+    if answer.is_empty() {
+        bail!("回答を入力してください");
+    }
+    let body = format!(
+        "対象の問い: {}\n回答: {}",
+        question["text"].as_str().unwrap_or_default(),
+        answer
+    );
+    Ok((body, hold))
+}
+
+fn existing_request(
+    db: &rusqlite::Connection,
+    ident: &str,
+    key: &str,
+    body: &str,
+    mode: &str,
+    displayed: &Value,
+    question: Option<(&str, &str, &str)>,
+) -> Result<bool> {
+    let existing = crate::rows(
+        db,
+        "SELECT item,worker,body,mode,pr,base,head FROM consultations WHERE id=?",
+        [ident],
+    )?;
+    if let Some(existing) = existing.first() {
+        let item = existing["item"].as_str().context("item")?;
+        let worker = &existing["worker"];
+        let old_body = existing["body"].as_str().context("body")?;
+        let old_mode = existing["mode"].as_str();
+        let pr = &existing["pr"];
+        let base = &existing["base"];
+        let head = &existing["head"];
+        if item != key
+            || old_body != body
+            || old_mode != Some(mode)
+            || displayed != &json!({"worker":worker,"pr":pr,"base":base,"head":head})
+        {
+            bail!("依頼番号が重複しています");
+        }
+        if let Some((turn, qid, qdata)) = question {
+            let answer: Option<String> = db.query_row("SELECT answer FROM questions WHERE item=? AND worker=? AND turn=? AND id=? AND data=?",
+                    params![key,worker.as_str().unwrap_or_default(),turn,qid,qdata], |r| r.get(0)).optional()?.flatten();
+            if answer
+                .and_then(|a| serde_json::from_str::<Value>(&a).ok())
+                .as_ref()
+                .and_then(|a| a["request"].as_str())
+                != Some(ident)
+            {
+                bail!("確認事項が一致しません");
+            }
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn displayed_snapshot(db: &rusqlite::Connection, key: &str, displayed: &Value) -> Result<Value> {
+    let snap: Option<(String, Option<String>)> = db
+        .query_row(
+            "SELECT data,error FROM snapshots WHERE item=?",
+            [key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((raw, None)) = snap else {
+        bail!("更新して担当と対象版を確認してください");
+    };
+    let old: Value = serde_json::from_str(&raw)?;
+    if !old["workerError"].is_null() || !old["prError"].is_null() {
+        bail!("担当または対象版を取得できません");
+    }
+    let expected = json!({"worker":old["worker"]["thread"],"pr":old["pr"]["url"],"base":old["pr"]["base"],"head":old["pr"]["head"]});
+    if displayed != &expected {
+        bail!("表示後に担当または対象版が変わりました。更新して確認してください");
+    }
+    Ok(old)
+}
+
 impl App {
     pub(crate) fn send(
         &self,
@@ -76,59 +187,11 @@ impl App {
         }
 
         let db = self.db()?;
-        let existing = crate::rows(
-            &db,
-            "SELECT item,worker,body,mode,pr,base,head FROM consultations WHERE id=?",
-            [ident],
-        )?;
-        if let Some(existing) = existing.first() {
-            let item = existing["item"].as_str().context("item")?;
-            let worker = &existing["worker"];
-            let old_body = existing["body"].as_str().context("body")?;
-            let old_mode = existing["mode"].as_str();
-            let pr = &existing["pr"];
-            let base = &existing["base"];
-            let head = &existing["head"];
-            if item != key
-                || old_body != body
-                || old_mode != Some(mode)
-                || displayed != &json!({"worker":worker,"pr":pr,"base":base,"head":head})
-            {
-                bail!("依頼番号が重複しています");
-            }
-            if let Some((turn, qid, qdata)) = question {
-                let answer: Option<String> = db.query_row("SELECT answer FROM questions WHERE item=? AND worker=? AND turn=? AND id=? AND data=?",
-                    params![key,worker.as_str().unwrap_or_default(),turn,qid,qdata], |r| r.get(0)).optional()?.flatten();
-                if answer
-                    .and_then(|a| serde_json::from_str::<Value>(&a).ok())
-                    .as_ref()
-                    .and_then(|a| a["request"].as_str())
-                    != Some(ident)
-                {
-                    bail!("確認事項が一致しません");
-                }
-            }
+        if existing_request(&db, ident, key, body, mode, displayed, question)? {
             return Ok(json!({"id":ident,"reused":true}));
         }
 
-        let snap: Option<(String, Option<String>)> = db
-            .query_row(
-                "SELECT data,error FROM snapshots WHERE item=?",
-                [key],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((raw, None)) = snap else {
-            bail!("更新して担当と対象版を確認してください");
-        };
-        let old: Value = serde_json::from_str(&raw)?;
-        if !old["workerError"].is_null() || !old["prError"].is_null() {
-            bail!("担当または対象版を取得できません");
-        }
-        let expected = json!({"worker":old["worker"]["thread"],"pr":old["pr"]["url"],"base":old["pr"]["base"],"head":old["pr"]["head"]});
-        if displayed != &expected {
-            bail!("表示後に担当または対象版が変わりました。更新して確認してください");
-        }
+        let old = displayed_snapshot(&db, key, displayed)?;
         let (entry, path) = observe::ledger(&self.desk, key)?;
         let worker = observe::owner(&self.desk, key, &entry, &path)?;
         if worker["sendable"] != true || worker["thread"] != old["worker"]["thread"] {
@@ -175,7 +238,21 @@ impl App {
                 return Ok(json!({"id":id,"reused":true}));
             }
         }
-        let created = store::reserve(&tx,ident,key,thread_id,head,body,mode,Some(&baseline),pr_url,base,question,hold,"raw")
+        let consultation = store::Consultation {
+            id: ident,
+            item: key,
+            worker: thread_id,
+            head,
+            body,
+            mode,
+            baseline: Some(&baseline),
+            pr: pr_url,
+            base,
+            question,
+            hold,
+            wire_format: "raw",
+        };
+        let created = store::reserve(&tx, &consultation)
             .map_err(|e| if e.downcast_ref::<rusqlite::Error>().is_some_and(|e| matches!(e, rusqlite::Error::SqliteFailure(err,_) if err.code == rusqlite::ErrorCode::ConstraintViolation)) {
                 anyhow::anyhow!("同じ担当への相談が未完了です")
             } else { e })?;
@@ -230,6 +307,40 @@ impl App {
             let _ = app.poll(&ident);
             app.polling.lock().expect("poll lock").remove(&ident);
         });
+    }
+
+    fn record_answer(
+        &self,
+        ident: &str,
+        turn: &str,
+        wire: &str,
+        status: &str,
+        answer: String,
+    ) -> Result<bool> {
+        if status == "answered" {
+            if wire != "raw" && delivery::receipt_state(&answer, ident) == "conflict" {
+                store::conflict(&mut self.db()?, ident, turn)?;
+            } else {
+                let answer = if wire == "raw" {
+                    answer
+                } else {
+                    delivery::clean_receipt(&answer, ident)
+                };
+                store::answer(
+                    &self.db()?,
+                    ident,
+                    turn,
+                    &answer,
+                    delivery::decision(&answer).as_deref(),
+                )?;
+            }
+            return Ok(true);
+        }
+        if status == "stopped" {
+            store::stopped(&self.db()?, ident, turn, &answer)?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     fn poll(&self, ident: &str) -> Result<()> {
@@ -304,30 +415,10 @@ impl App {
                 return Ok(());
             };
             let (status, answer) = delivery::observe_turn(worker, turn);
-            if let Some(answer) = answer {
-                if status == "answered" {
-                    if wire != "raw" && delivery::receipt_state(&answer, ident) == "conflict" {
-                        store::conflict(&mut self.db()?, ident, turn)?;
-                    } else {
-                        let answer = if wire == "raw" {
-                            answer
-                        } else {
-                            delivery::clean_receipt(&answer, ident)
-                        };
-                        store::answer(
-                            &self.db()?,
-                            ident,
-                            turn,
-                            &answer,
-                            delivery::decision(&answer).as_deref(),
-                        )?;
-                    }
-                    return Ok(());
-                }
-                if status == "stopped" {
-                    store::stopped(&self.db()?, ident, turn, &answer)?;
-                    return Ok(());
-                }
+            if let Some(answer) = answer
+                && self.record_answer(ident, turn, wire, &status, answer)?
+            {
+                return Ok(());
             }
             thread::sleep(Duration::from_secs(if status == "pending" {
                 5
@@ -406,48 +497,195 @@ impl App {
             }
             return Ok(json!({}));
         }
-        let choice = data
-            .get("choice")
-            .map(|v| text(v, 4000))
-            .transpose()?
-            .unwrap_or_default()
-            .trim();
-        let other = data
-            .get("other")
-            .map(|v| text(v, 4000))
-            .transpose()?
-            .unwrap_or_default()
-            .trim();
-        let options = question["options"].as_array();
-        let (answer, hold) = if question["kind"] == "action" {
-            ("対応した", false)
-        } else if choice == "__hold__" {
-            ("保留する", true)
-        } else if choice == "__other__" || options.is_none_or(Vec::is_empty) {
-            (other, matches!(other, "保留" | "保留する"))
-        } else {
-            let selected = options
-                .and_then(|a| {
-                    a.iter()
-                        .find(|v| v["text"].as_str().is_some_and(|s| s.trim() == choice))
-                })
-                .context("選択肢が一致しません")?;
-            (
-                choice,
-                selected["kind"] == "hold" || matches!(choice, "保留" | "保留する" | "一旦保留"),
-            )
-        };
-        if answer.is_empty() {
-            bail!("回答を入力してください");
-        }
-        let body = format!(
-            "対象の問い: {}\n回答: {}",
-            question["text"].as_str().unwrap_or_default(),
-            answer
-        );
+        let (body, hold) = question_answer(data, &question)?;
         let request =
             json!({"item":key,"id":data["id"],"body":body,"mode":"相談","displayed":displayed});
         self.send(&request, Some((turn, qid, &raw)), hold, false)
+    }
+
+    fn dismiss_question(&self, data: &Value) -> Result<Value> {
+        let item = self.item(text(&data["item"], 512)?)?;
+        let state = self.state()?;
+        let current = state["items"]
+            .as_array()
+            .and_then(|a| a.iter().find(|i| i["key"] == item["key"]))
+            .context("確認事項がありません")?;
+        let obs = &current["observation"];
+        let worker = &obs["worker"];
+        let initial = if item["workerThread"].is_string()
+            && item["workerThread"] == worker["thread"]
+            && item["workerTurn"].is_string()
+            && item["workerTurn"] == worker["turnId"]
+        {
+            item["question"].as_str().unwrap_or_default()
+        } else {
+            ""
+        };
+        let question = obs["unassignedAction"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| obs.get("question").map_or(Some(initial), Value::as_str))
+            .unwrap_or_default();
+        if question.is_empty()
+            || data["question"] != question
+            || data["worker"] != worker["thread"]
+            || data["turn"] != worker["turnId"]
+        {
+            bail!("確認事項がありません");
+        }
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT value FROM settings WHERE key='dismissedQuestions'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let mut dismissed: Value = raw
+            .map(|r| serde_json::from_str(&r))
+            .transpose()?
+            .unwrap_or_else(|| json!({}));
+        let identity =
+            json!({"question":question,"worker":worker["thread"],"turn":worker["turnId"]});
+        if data["resolved"].as_bool().unwrap_or(true) {
+            dismissed[item["key"].as_str().context("項目が不正")?] = identity;
+        } else {
+            let key = item["key"].as_str().context("項目が不正")?;
+            let previous = &dismissed[key];
+            let legacy = previous == question
+                && item["workerThread"] == worker["thread"]
+                && item["workerTurn"] == worker["turnId"];
+            if worker["thread"].as_str().is_none_or(str::is_empty)
+                || worker["turnId"].as_str().is_none_or(str::is_empty)
+                || !(previous == &identity || legacy)
+            {
+                bail!("確認事項が変わりました。更新してください");
+            }
+            if let Some(map) = dismissed.as_object_mut() {
+                map.remove(key);
+            }
+        }
+        tx.execute("INSERT INTO settings(key,value) VALUES ('dismissedQuestions',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[dismissed.to_string()])?;
+        tx.commit()?;
+        Ok(json!({}))
+    }
+
+    fn update_selection(&self, name: &str, data: &Value) -> Result<Value> {
+        let field = if name == "exclude" { "groups" } else { "items" };
+        let report = self.report()?;
+        let field_name = if name == "exclude" { "group" } else { "key" };
+        let items = report["items"].as_array().context("選択対象が不正")?;
+        let values = data[field].as_array().context("選択対象が不正")?;
+        if values
+            .iter()
+            .any(|v| !v.is_string() || !items.iter().any(|i| i[field_name] == *v))
+        {
+            bail!("選択対象が不正");
+        }
+        if name == "exclude" && !data["hideDone"].is_boolean() {
+            bail!("完了項目の設定が不正");
+        }
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if name == "team-selection" {
+            let raw: Option<String> = tx
+                .query_row("SELECT value FROM settings WHERE key='excluded'", [], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            let excluded: Value = raw
+                .map(|r| serde_json::from_str(&r))
+                .transpose()?
+                .unwrap_or_else(|| json!([]));
+            if items.iter().any(|i| {
+                values.contains(&i["key"])
+                    && excluded.as_array().is_some_and(|a| a.contains(&i["group"]))
+            }) {
+                bail!("除外中の項目は選択できません");
+            }
+        }
+        let mut unique = Vec::new();
+        for v in values {
+            if !unique.contains(v) {
+                unique.push(v.clone());
+            }
+        }
+        store::setting(
+            &tx,
+            if name == "exclude" {
+                "excluded"
+            } else {
+                "teamSelected"
+            },
+            &json!(unique),
+        )?;
+        if name == "exclude" {
+            store::setting(&tx, "hideDone", &data["hideDone"])?;
+        }
+        tx.commit()?;
+        Ok(json!({}))
+    }
+
+    fn request_team(&self, data: &Value) -> Result<Value> {
+        let ident = request_id(&data["id"])?;
+        let body = text(&data["body"], 16000)?;
+        let keys = data["items"]
+            .as_array()
+            .context("相談対象を選択してください")?;
+        if keys.is_empty()
+            || keys
+                .iter()
+                .enumerate()
+                .any(|(n, k)| !k.is_string() || keys[..n].contains(k))
+        {
+            bail!("相談対象を選択してください");
+        }
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut targets = Vec::new();
+        let raw: Option<String> = tx
+            .query_row("SELECT value FROM settings WHERE key='excluded'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let excluded: Value = raw
+            .map(|r| serde_json::from_str(&r))
+            .transpose()?
+            .unwrap_or_else(|| json!([]));
+        for key in keys {
+            let item = self.item(key.as_str().context("相談対象を選択してください")?)?;
+            if excluded
+                .as_array()
+                .is_some_and(|a| a.contains(&item["group"]))
+            {
+                bail!("除外中の項目は相談できません");
+            }
+            let raw: Option<String> = tx
+                .query_row(
+                    "SELECT data FROM snapshots WHERE item=?",
+                    [key.as_str().unwrap_or_default()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let value: Value = raw
+                .map(|r| serde_json::from_str(&r))
+                .transpose()?
+                .unwrap_or(Value::Null);
+            targets.push(json!({"key":key,"title":item["title"],"pr":value["pr"]}));
+        }
+        let (id, created) = store::team_reserve(&tx, ident, &self.thread, &json!(targets), body)?;
+        tx.execute(
+            "DELETE FROM drafts WHERE item='__team__' AND body=?",
+            [body],
+        )?;
+        let count: i64 = tx.query_row(
+            "SELECT count(*) FROM team_requests WHERE report_thread=? AND state='waiting'",
+            [&self.thread],
+            |r| r.get(0),
+        )?;
+        tx.commit()?;
+        Ok(json!({"id":id,"waiting":count,"reused":!created}))
     }
 
     pub(crate) fn action(&self, name: &str, data: &Value) -> Result<Value> {
@@ -482,73 +720,7 @@ impl App {
                 Ok(json!({}))
             }
             "send" => self.send(data, None, false, false),
-            "dismiss-question" => {
-                let item = self.item(text(&data["item"], 512)?)?;
-                let state = self.state()?;
-                let current = state["items"]
-                    .as_array()
-                    .and_then(|a| a.iter().find(|i| i["key"] == item["key"]))
-                    .context("確認事項がありません")?;
-                let obs = &current["observation"];
-                let worker = &obs["worker"];
-                let initial = if item["workerThread"].is_string()
-                    && item["workerThread"] == worker["thread"]
-                    && item["workerTurn"].is_string()
-                    && item["workerTurn"] == worker["turnId"]
-                {
-                    item["question"].as_str().unwrap_or_default()
-                } else {
-                    ""
-                };
-                let question = obs["unassignedAction"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| obs.get("question").map_or(Some(initial), Value::as_str))
-                    .unwrap_or_default();
-                if question.is_empty()
-                    || data["question"] != question
-                    || data["worker"] != worker["thread"]
-                    || data["turn"] != worker["turnId"]
-                {
-                    bail!("確認事項がありません");
-                }
-                let mut db = self.db()?;
-                let tx = db.transaction()?;
-                let raw: Option<String> = tx
-                    .query_row(
-                        "SELECT value FROM settings WHERE key='dismissedQuestions'",
-                        [],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                let mut dismissed: Value = raw
-                    .map(|r| serde_json::from_str(&r))
-                    .transpose()?
-                    .unwrap_or_else(|| json!({}));
-                let identity =
-                    json!({"question":question,"worker":worker["thread"],"turn":worker["turnId"]});
-                if data["resolved"].as_bool().unwrap_or(true) {
-                    dismissed[item["key"].as_str().context("項目が不正")?] = identity;
-                } else {
-                    let key = item["key"].as_str().context("項目が不正")?;
-                    let previous = &dismissed[key];
-                    let legacy = previous == question
-                        && item["workerThread"] == worker["thread"]
-                        && item["workerTurn"] == worker["turnId"];
-                    if worker["thread"].as_str().is_none_or(str::is_empty)
-                        || worker["turnId"].as_str().is_none_or(str::is_empty)
-                        || !(previous == &identity || legacy)
-                    {
-                        bail!("確認事項が変わりました。更新してください");
-                    }
-                    if let Some(map) = dismissed.as_object_mut() {
-                        map.remove(key);
-                    }
-                }
-                tx.execute("INSERT INTO settings(key,value) VALUES ('dismissedQuestions',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[dismissed.to_string()])?;
-                tx.commit()?;
-                Ok(json!({}))
-            }
+            "dismiss-question" => self.dismiss_question(data),
             "mark" | "team-mark" => {
                 let ident = request_id(&data["id"])?;
                 let state = data["state"].as_str().unwrap_or_default();
@@ -562,122 +734,8 @@ impl App {
                 }
                 Ok(json!({}))
             }
-            "exclude" | "team-selection" => {
-                let field = if name == "exclude" { "groups" } else { "items" };
-                let report = self.report()?;
-                let field_name = if name == "exclude" { "group" } else { "key" };
-                let items = report["items"].as_array().context("選択対象が不正")?;
-                let values = data[field].as_array().context("選択対象が不正")?;
-                if values
-                    .iter()
-                    .any(|v| !v.is_string() || !items.iter().any(|i| i[field_name] == *v))
-                {
-                    bail!("選択対象が不正");
-                }
-                if name == "exclude" && !data["hideDone"].is_boolean() {
-                    bail!("完了項目の設定が不正");
-                }
-                let mut db = self.db()?;
-                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                if name == "team-selection" {
-                    let raw: Option<String> = tx
-                        .query_row("SELECT value FROM settings WHERE key='excluded'", [], |r| {
-                            r.get(0)
-                        })
-                        .optional()?;
-                    let excluded: Value = raw
-                        .map(|r| serde_json::from_str(&r))
-                        .transpose()?
-                        .unwrap_or_else(|| json!([]));
-                    if items.iter().any(|i| {
-                        values.contains(&i["key"])
-                            && excluded.as_array().is_some_and(|a| a.contains(&i["group"]))
-                    }) {
-                        bail!("除外中の項目は選択できません");
-                    }
-                }
-                let mut unique = Vec::new();
-                for v in values {
-                    if !unique.contains(v) {
-                        unique.push(v.clone());
-                    }
-                }
-                store::setting(
-                    &tx,
-                    if name == "exclude" {
-                        "excluded"
-                    } else {
-                        "teamSelected"
-                    },
-                    &json!(unique),
-                )?;
-                if name == "exclude" {
-                    store::setting(&tx, "hideDone", &data["hideDone"])?;
-                }
-                tx.commit()?;
-                Ok(json!({}))
-            }
-            "team" => {
-                let ident = request_id(&data["id"])?;
-                let body = text(&data["body"], 16000)?;
-                let keys = data["items"]
-                    .as_array()
-                    .context("相談対象を選択してください")?;
-                if keys.is_empty()
-                    || keys
-                        .iter()
-                        .enumerate()
-                        .any(|(n, k)| !k.is_string() || keys[..n].contains(k))
-                {
-                    bail!("相談対象を選択してください");
-                }
-                let mut db = self.db()?;
-                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                let mut targets = Vec::new();
-                let raw: Option<String> = tx
-                    .query_row("SELECT value FROM settings WHERE key='excluded'", [], |r| {
-                        r.get(0)
-                    })
-                    .optional()?;
-                let excluded: Value = raw
-                    .map(|r| serde_json::from_str(&r))
-                    .transpose()?
-                    .unwrap_or_else(|| json!([]));
-                for key in keys {
-                    let item = self.item(key.as_str().context("相談対象を選択してください")?)?;
-                    if excluded
-                        .as_array()
-                        .is_some_and(|a| a.contains(&item["group"]))
-                    {
-                        bail!("除外中の項目は相談できません");
-                    }
-                    let raw: Option<String> = tx
-                        .query_row(
-                            "SELECT data FROM snapshots WHERE item=?",
-                            [key.as_str().unwrap_or_default()],
-                            |r| r.get(0),
-                        )
-                        .optional()?;
-                    let value: Value = raw
-                        .map(|r| serde_json::from_str(&r))
-                        .transpose()?
-                        .unwrap_or(Value::Null);
-                    targets.push(json!({"key":key,"title":item["title"],"pr":value["pr"]}));
-                }
-                let (id, created) =
-                    store::team_reserve(&tx, ident, &self.thread, &json!(targets), body)?;
-                tx.execute(
-                    "DELETE FROM drafts WHERE item='__team__' AND body=?",
-                    [body],
-                )?;
-                let count: i64 = tx.query_row(
-                    "SELECT count(*) FROM team_requests WHERE report_thread=? AND state='waiting'",
-                    [&self.thread],
-                    |r| r.get(0),
-                )?;
-                tx.commit()?;
-                Ok(json!({"id":id,"waiting":count,"reused":!created}))
-            }
+            "exclude" | "team-selection" => self.update_selection(name, data),
+            "team" => self.request_team(data),
             _ => bail!("不明な操作"),
         }
     }
