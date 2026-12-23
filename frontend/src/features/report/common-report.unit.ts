@@ -153,3 +153,40 @@ test("all PRs determine the lane and surface conflicts and CI failures regardles
     assert.match(row.status, /競合/);
   }
 });
+
+test("merged PRs do not block a remaining mergeable PR or imply verification", () => {
+  const merged = {
+    url: "https://github.com/a/b/pull/1",
+    snapshot: { state: "MERGED", ci: "CI失敗", merge: "DIRTY" },
+  };
+  const open = {
+    url: "https://github.com/a/b/pull/2",
+    snapshot: { state: "OPEN", ci: "CI成功", merge: "CLEAN" },
+  };
+  const otherOpen = { ...merged, snapshot: { state: "OPEN", ci: "CI成功", merge: "CLEAN" } };
+  const bothOpen = project({
+    version: 1,
+    tasks: [{ ...task, nextActor: "none", pullRequests: [otherOpen, open] }],
+  });
+
+  assert.equal(describe(bothOpen, bothOpen.items[0]).column, "ci");
+
+  for (const pullRequests of [
+    [merged, open],
+    [open, merged],
+  ]) {
+    const state = project({ version: 1, tasks: [{ ...task, nextActor: "none", pullRequests }] });
+    const row = describe(state, state.items[0]);
+
+    assert.equal(row.column, "ci");
+    assert.equal(row.summary, "CI成功");
+    assert.equal(row.conflict, false);
+    assert.equal(row.ciFailure, undefined);
+  }
+  const state = project({
+    version: 1,
+    tasks: [{ ...task, nextActor: "none", pullRequests: [merged] }],
+  });
+
+  assert.equal(describe(state, state.items[0]).column, "stopped");
+});

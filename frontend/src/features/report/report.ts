@@ -36,8 +36,9 @@ function readyToMerge(pull: Pull) {
 export function describe(state: Report, item: Item) {
   const requests = state.consultations.filter((r) => r.item === item.key);
   const pulls = item.common?.pulls ?? (item.observation?.pr ? [item.observation.pr] : []);
-  const conflict = pulls.some((pull) => pull.merge === "DIRTY");
-  const ciFailure = pulls.find(failedCi);
+  const pendingPulls = item.common ? pulls.filter((pull) => pull.state !== "MERGED") : pulls;
+  const conflict = pendingPulls.some((pull) => pull.merge === "DIRTY");
+  const ciFailure = pendingPulls.find(failedCi);
   const unread =
     requests.some((r) => r.state === "unread") ||
     !!(
@@ -230,16 +231,9 @@ export function describe(state: Report, item: Item) {
     if (["sent", "claimed"].includes(obs.handoff?.state ?? "")) return "work";
     if (item.error || obs.reviewError || !questionKnown) return "stopped";
     if (item.common) {
-      return pulls.length > 0 && pulls.every(readyToMerge) ? "ci" : "stopped";
+      return pendingPulls.length > 0 && pendingPulls.every(readyToMerge) ? "ci" : "stopped";
     }
-    if (
-      p?.state === "OPEN" &&
-      !p.draft &&
-      p.ci &&
-      !p.ciStale &&
-      !/未取得|未確認|未完了|キャンセル|失敗/.test(p.ci) &&
-      p.merge !== "DIRTY"
-    ) {
+    if (p && readyToMerge(p)) {
       return "ci";
     }
 
@@ -268,7 +262,13 @@ export function describe(state: Report, item: Item) {
             ? item.observation.review.stage
             : handoff?.reason || item.observation?.completionReason || "統括役への引き取りが未開始"
           : column === "ci"
-            ? item.observation?.pr?.ci
+            ? pendingPulls
+                .map((pull) =>
+                  pendingPulls.length > 1
+                    ? `PR #${pull.url.split("/").pop()}: ${pull.ci}`
+                    : pull.ci,
+                )
+                .join(" · ")
             : "")
     );
   }
