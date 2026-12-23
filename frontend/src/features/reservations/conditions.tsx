@@ -43,8 +43,6 @@ function complete(value: ReservationDraft): boolean {
     value.startsAt !== "" &&
     value.endsAt !== "" &&
     value.expiresAt !== "" &&
-    value.startsAt < value.endsAt &&
-    value.endsAt <= value.expiresAt &&
     validInteger(value.slotLimit, 1) &&
     validInteger(value.continuationLimit, 0) &&
     value.target !== "" &&
@@ -94,7 +92,9 @@ export function ReservationConditions({
   fixedSlot?: boolean;
   onPropose: (conditions: ReservationDraft) => void;
 }) {
-  const [draft, setDraft] = useState(empty);
+  const [draft, setDraft] = useState(() =>
+    fixedSlot ? { ...empty, startsAt: slot.startsAt, endsAt: slot.endsAt } : empty,
+  );
   const [reviewing, setReviewing] = useState(false);
 
   return (
@@ -134,6 +134,11 @@ export function ReservationConditions({
         </>
       ) : (
         <>
+          {fixedSlot && (
+            <p>
+              開始時刻：{slot.startsAt} / 終了時刻：{slot.endsAt}
+            </p>
+          )}
           {(
             [
               ["startsAt", "開始時刻", "datetime-local"],
@@ -143,19 +148,21 @@ export function ReservationConditions({
               ["continuationLimit", "続行上限", "number"],
               ["stopCondition", "終了条件", "text"],
             ] as const
-          ).map(([key, label, type]) => (
-            <label key={key}>
-              {label}
-              <input
-                type={type}
-                min={key === "slotLimit" ? 1 : key === "continuationLimit" ? 0 : undefined}
-                value={draft[key]}
-                onChange={(event) =>
-                  setDraft((previous) => ({ ...previous, [key]: event.target.value }))
-                }
-              />
-            </label>
-          ))}
+          )
+            .filter(([key]) => !fixedSlot || (key !== "startsAt" && key !== "endsAt"))
+            .map(([key, label, type]) => (
+              <label key={key}>
+                {label}
+                <input
+                  type={type}
+                  min={key === "slotLimit" ? 1 : key === "continuationLimit" ? 0 : undefined}
+                  value={draft[key]}
+                  onChange={(event) =>
+                    setDraft((previous) => ({ ...previous, [key]: event.target.value }))
+                  }
+                />
+              </label>
+            ))}
           <label>
             到達点
             <select
@@ -219,7 +226,6 @@ export function ReservationConditions({
             Date.parse(draft.expiresAt) < Date.parse(draft.endsAt) && (
               <p role="alert">期限は終了時刻以降にしてください。</p>
             )}
-          {fixedSlot && <p>開始と終了には表示された枠の時刻を入力してください。</p>}
           <button
             type="button"
             disabled={!withinSlot(draft, slot, fixedSlot)}

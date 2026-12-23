@@ -174,6 +174,7 @@ impl ConnectionState {
                     "awaiting_confirmation",
                     "parent_pending",
                     "ready",
+                    "declined",
                     "consumed",
                     "cancelled",
                     "stopped",
@@ -364,7 +365,7 @@ impl ConnectionState {
         );
         let revision = string(result, "revision")?;
         let (kind, encoded): (String, String) = self.db.query_row(
-            "SELECT kind,wire FROM operations WHERE id=?1 AND plan=?2 AND state='pending'",
+            "SELECT kind,wire FROM operations WHERE id=?1 AND plan=?2 AND state IN ('pending','done')",
             params![operation, self.plan],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
@@ -379,6 +380,7 @@ impl ConnectionState {
                 "awaiting_confirmation",
                 "parent_pending",
                 "ready",
+                "declined",
                 "consumed",
                 "cancelled",
                 "stopped",
@@ -401,17 +403,24 @@ impl ConnectionState {
     fn reconcile(&self, data: &Value) -> Result<Value> {
         fields(data, &["operationId"])?;
         let id = string(data, "operationId")?;
-        let (key, wire): (String, String) = self.db.query_row(
-            "SELECT key,wire FROM operations WHERE id=?1 AND plan=?2 AND state='pending'",
+        let wire: String = self.db.query_row(
+            "SELECT wire FROM operations WHERE id=?1 AND plan=?2 AND state IN ('pending','done')",
             params![id, self.plan],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )?;
         let wire: Value = serde_json::from_str(&wire)?;
         let reservation = string(&wire, "reservationId")?;
         let result = self.host("reservation-status", data)?;
         ensure!(result.get("error").is_none(), "operation unknown");
+        if result["status"] == "unknown" {
+            ensure!(
+                result["operationId"] == id && result["reservationId"] == reservation,
+                "operation mismatch"
+            );
+            string(&result, "revision")?;
+            return Ok(result);
+        }
         self.finish(id, reservation, &result)?;
-        let _ = key;
         Ok(result)
     }
 }
@@ -503,11 +512,13 @@ async fn handle(State(server): State<Server>, request: Request) -> Response {
 pub(crate) fn serve(path: &Path, root: &Path) -> Result<()> {
     let root = root.canonicalize()?;
     let tmp = std::env::temp_dir().canonicalize()?;
-    let private_tmp = Path::new("/private/tmp").canonicalize()?;
+    let private_tmp = Path::new("/private/tmp").canonicalize().ok();
     ensure!(
         root != tmp
-            && root != private_tmp
-            && (root.starts_with(&tmp) || root.starts_with(&private_tmp)),
+            && (root.starts_with(&tmp)
+                || private_tmp
+                    .as_ref()
+                    .is_some_and(|p| root != *p && root.starts_with(p))),
         "isolated temporary directory required"
     );
     ensure!(

@@ -220,8 +220,13 @@ impl Preview {
         ensure!(&data["expectedRevision"] == revision, "revision_changed");
         if let Some(value) = current {
             ensure!(
-                ["awaiting_confirmation", "parent_pending", "ready"]
-                    .contains(&value["status"].as_str().unwrap_or_default()),
+                [
+                    "awaiting_confirmation",
+                    "parent_pending",
+                    "ready",
+                    "declined"
+                ]
+                .contains(&value["status"].as_str().unwrap_or_default()),
                 "operation unavailable"
             );
         }
@@ -314,6 +319,7 @@ impl Preview {
                 "awaiting_confirmation",
                 "parent_pending",
                 "ready",
+                "declined",
                 "consumed"
             ]
             .contains(&current["status"].as_str().unwrap_or_default()),

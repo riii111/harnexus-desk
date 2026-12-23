@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -38,17 +39,7 @@ exec ''' + host_command + ''' "$@"
 ''')
         host.chmod(0o700)
         crew = self.bin / "harnexus-crew"
-        crew.write_text('''#!/usr/bin/env python3
-import json, os, sys
-from pathlib import Path
-if sys.argv[1:] == ["reports", "--parent", "parent-1", "--generation", "generation-1", "--task-id", "org/repo#7"]:
-    print((Path(os.environ["HOME"]) / "crew-report.json").read_text())
-    sys.exit(0)
-v = json.load(sys.stdin)
-if sys.argv[1:] != ["reservation-observe"] or v != {"kind":"candidate","taskId":"org/repo#7","slotId":"example-slot"}:
-    sys.exit(1)
-print(json.dumps({"candidate":{"taskId":"org/repo#7","identities":["gh:org/repo#7"],"repositories":["org/repo"],"issues":["org/repo#7"],"operations":["research"],"slotId":"example-slot","startsAt":"2030-01-01T06:00:00+09:00","endsAt":"2030-01-01T07:00:00+09:00","slotLimit":2,"continuationLimit":1}}))
-''')
+        crew.write_text('#!/bin/sh\nexec python3 '+ shlex.quote(str(ROOT / "tests/fixtures/reservation_crew_stub.py")) + ' "$@"\n')
         crew.chmod(0o700)
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"])
         self.process = None
@@ -84,6 +75,8 @@ print(json.dumps({"candidate":{"taskId":"org/repo#7","identities":["gh:org/repo#
         draft = {"startsAt":"2030-01-01T06:00:00+09:00","endsAt":"2030-01-01T07:00:00+09:00","expiresAt":"2030-01-01T08:00:00+09:00","slotLimit":2,"continuationLimit":1,"target":"research","operations":["research"],"stopCondition":"調査完了"}
         result = self.request("propose", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","expectedRevision":None,"draft":draft})
         self.assertEqual(result["status"], "awaiting_confirmation")
+        self.assertEqual(self.request("status", {"operationId":result["operationId"]}), result)
+        self.assertEqual(self.request("status", {"operationId":result["operationId"]}), result)
         self.stop()
         self.start()
         state = self.request("state")
@@ -94,6 +87,7 @@ print(json.dumps({"candidate":{"taskId":"org/repo#7","identities":["gh:org/repo#
         draft["stopCondition"] = "調査結果を提出"
         changed = self.request("propose", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","expectedRevision":saved["revision"],"draft":draft})
         self.assertNotEqual(changed["revision"], result["revision"])
+        self.assertEqual(self.request("status", {"operationId":result["operationId"]})["status"], "unknown")
         cancelled = self.request("cancel", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","revision":changed["revision"]})
         self.assertEqual(cancelled["status"], "cancelled")
         self.stop()
@@ -155,6 +149,43 @@ print(json.dumps({"candidate":{"taskId":"org/repo#7","identities":["gh:org/repo#
         candidate = self.request("state")["candidates"][0]
         self.assertIsNone(candidate["morningReport"])
         self.assertTrue(candidate["morningUnavailable"])
+
+    def test_declined_version_is_distinct_and_can_be_changed_or_cancelled(self):
+        self.request("select", {"keys": ["gh:org/repo#7"]})
+        draft = {"startsAt":"2030-01-01T06:00:00+09:00","endsAt":"2030-01-01T07:00:00+09:00","expiresAt":"2030-01-01T08:00:00+09:00","slotLimit":2,"continuationLimit":1,"target":"research","operations":["research"],"stopCondition":"調査完了"}
+        result = self.request("propose", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","expectedRevision":None,"draft":draft})
+        def confirmation(revision, outcome):
+            if HOST_SOURCE:
+                path = self.root / "host/threads.json.autonomy.sqlite"
+                with sqlite3.connect(path) as db:
+                    db.execute("CREATE TABLE IF NOT EXISTS reservation_confirmations (id TEXT NOT NULL, revision TEXT NOT NULL, requestId TEXT NOT NULL UNIQUE, proposal TEXT NOT NULL, candidate TEXT NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY(id, revision))")
+                    proposal = db.execute("SELECT proposal FROM reservation_proposals WHERE id=? AND revision=?", (result["reservationId"], revision)).fetchone()[0]
+                    db.execute("INSERT INTO reservation_confirmations VALUES (?,?,?,?,?,?) ON CONFLICT(id, revision) DO UPDATE SET outcome=excluded.outcome", (result["reservationId"], revision, str(uuid.uuid4()), proposal, "{}", outcome))
+            else:
+                host_file = self.root / "host-fixture.json"
+                host = json.loads(host_file.read_text())
+                host["reservations"][result["reservationId"]]["status"] = "unknown" if outcome == "pending" else outcome
+                host_file.write_text(json.dumps(host))
+
+        confirmation(result["revision"], "pending")
+        self.assertEqual(self.request("state")["candidates"][0]["reservation"]["status"], "unknown")
+        with self.assertRaises(urllib.error.HTTPError) as failure:
+            self.request("propose", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","expectedRevision":result["revision"],"draft":draft})
+        self.assertEqual(failure.exception.code, 409)
+        failure.exception.close()
+        confirmation(result["revision"], "declined")
+        self.stop()
+        self.start()
+        self.assertEqual(self.request("state")["candidates"][0]["reservation"]["status"], "declined")
+        self.assertEqual(self.request("status", {"operationId":result["operationId"]})["status"], "declined")
+        draft["stopCondition"] = "新たな終了条件"
+        changed = self.request("propose", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","expectedRevision":result["revision"],"draft":draft})
+        self.assertNotEqual(changed["revision"], result["revision"])
+        self.assertEqual(self.request("status", {"operationId":result["operationId"]})["status"], "unknown")
+        self.assertEqual(changed["status"], "awaiting_confirmation")
+        confirmation(changed["revision"], "declined")
+        cancelled = self.request("cancel", {"operationId":str(uuid.uuid4()),"key":"gh:org/repo#7","revision":changed["revision"]})
+        self.assertEqual(cancelled["status"], "cancelled")
 
 
 if __name__ == "__main__":

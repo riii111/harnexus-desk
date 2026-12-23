@@ -14,6 +14,9 @@ if operation == "reservation-get":
     result = reservations.get(data["reservationId"], {"error": "not_found"})
 elif operation == "reservation-status":
     result = operations.get(data.get("operationId"), {"error": "not_found"})
+    if "reservationId" in result:
+        current = reservations[result["reservationId"]]
+        result = {**result, "status": current["status"] if current["revision"] == result["revision"] else "unknown"}
 elif operation == "reservation-propose":
     old = reservations.get(data["reservationId"])
     if (old or {}).get("revision") != data["expectedRevision"]:

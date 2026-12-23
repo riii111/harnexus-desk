@@ -287,3 +287,117 @@ test("a saved uncertain operation remains visible after reload", async ({ page }
     server.kill();
   }
 });
+
+test("a lost browser response can be reconciled after the host saved it", async ({ page }) => {
+  const { mkdtemp, mkdir, readFile, writeFile, chmod, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join, resolve } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "desk-reservation-"));
+  const bin = join(root, "bin");
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  const snapshot = JSON.parse(
+    await readFile("../tests/fixtures/reservation-connected.json", "utf8"),
+  );
+
+  snapshot.slot.startsAt = "2030-01-01T06:00:03+09:00";
+  snapshot.slot.endsAt = "2030-01-01T07:00:04+09:00";
+
+  await writeFile(join(root, "plan.json"), JSON.stringify(snapshot));
+  await writeFile(
+    join(root, "crew-candidate.json"),
+    JSON.stringify({
+      taskId: "org/repo#7",
+      identities: ["gh:org/repo#7"],
+      repositories: ["org/repo"],
+      issues: ["org/repo#7"],
+      operations: ["research"],
+      slotId: "example-slot",
+      startsAt: snapshot.slot.startsAt,
+      endsAt: snapshot.slot.endsAt,
+      slotLimit: 2,
+      continuationLimit: 1,
+    }),
+  );
+
+  await mkdir(bin);
+  for (const [name, fixture] of [
+    ["harnexus", "reservation_host_stub.py"],
+    ["harnexus-crew", "reservation_crew_stub.py"],
+  ]) {
+    const executable = join(bin, name);
+
+    await writeFile(
+      executable,
+      `#!/bin/sh\nexec python3 ${quote(resolve("../tests/fixtures", fixture))} "$@"\n`,
+    );
+    await chmod(executable, 0o700);
+  }
+  const server = spawn(
+    "../target/debug/harnexus-desk",
+    ["reservation-connect", join(root, "plan.json"), root],
+    { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } },
+  );
+
+  try {
+    const [data] = await once(server.stdout, "data");
+    const url = String(data).trim();
+
+    await page.goto(url);
+    await page.getByLabel("案件7を調査する").check();
+    await page.getByRole("button", { name: "選択を確定" }).click();
+    const form = page.getByRole("region", { name: "案件7を調査するの予約条件" });
+
+    await expect(
+      form.getByText("開始時刻：2030-01-01T06:00:03+09:00", { exact: false }),
+    ).toBeVisible();
+    await expect(form.getByLabel("開始時刻")).toHaveCount(0);
+
+    await form.getByLabel("期限").fill("2030-01-01T08:00");
+    await form.getByLabel("枠の上限").fill("2");
+    await form.getByLabel("続行上限").fill("1");
+    await form.getByLabel("終了条件").fill("調査完了");
+    await form.getByLabel("到達点").selectOption("research");
+    await form.getByLabel("research").check();
+    await form.getByRole("button", { name: "条件を確認" }).click();
+    await page.route(
+      "**/propose",
+      async (route) => {
+        await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await form.getByRole("button", { name: "この条件案を提出" }).click();
+
+    await expect(page.getByRole("alert")).toContainText("操作結果を確認できません");
+
+    await page.getByRole("button", { name: "操作結果を照会" }).click();
+
+    await expect(page.getByText("状態：本人の確認待ち")).toBeVisible();
+    await expect(page.getByRole("button", { name: "操作結果を照会" })).toHaveCount(0);
+
+    const hostPath = join(root, "host-fixture.json");
+    const host = JSON.parse(await readFile(hostPath, "utf8"));
+    const reservation = Object.values(host.reservations)[0] as {
+      status: string;
+      proposal: { startsAt: string; endsAt: string };
+    };
+
+    expect(reservation.proposal.startsAt).toBe(snapshot.slot.startsAt);
+    expect(reservation.proposal.endsAt).toBe(snapshot.slot.endsAt);
+
+    reservation.status = "declined";
+
+    await writeFile(hostPath, JSON.stringify(host));
+    await page.reload();
+
+    await expect(page.getByText("状態：本人が拒否済み")).toBeVisible();
+    await expect(page.getByRole("button", { name: "条件を変更" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "取消" })).toBeVisible();
+  } finally {
+    server.kill();
+
+    await once(server, "close");
+    await rm(root, { recursive: true, force: true });
+  }
+});

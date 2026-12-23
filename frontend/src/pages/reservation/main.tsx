@@ -18,6 +18,7 @@ const labels: Record<string, string> = {
   awaiting_confirmation: "本人の確認待ち",
   parent_pending: "親の確保待ち",
   ready: "親を確保済み",
+  declined: "本人が拒否済み",
   consumed: "消費済み",
   cancelled: "取消済み",
   stopped: "停止済み",
@@ -179,8 +180,8 @@ function App() {
       expectedRevision: revision,
       draft: {
         ...draft,
-        startsAt: convert(draft.startsAt),
-        endsAt: convert(draft.endsAt),
+        startsAt: snapshot?.connected ? draft.startsAt : convert(draft.startsAt),
+        endsAt: snapshot?.connected ? draft.endsAt : convert(draft.endsAt),
         expiresAt: convert(draft.expiresAt),
         slotLimit: Number(draft.slotLimit),
         continuationLimit: Number(draft.continuationLimit),
@@ -288,7 +289,7 @@ function App() {
                             </p>
                           </section>
                         )}
-                        {["awaiting_confirmation", "parent_pending", "ready"].includes(
+                        {["awaiting_confirmation", "parent_pending", "ready", "declined"].includes(
                           candidate.reservation.status,
                         ) && (
                           <button
@@ -307,9 +308,13 @@ function App() {
                             条件を変更
                           </button>
                         )}
-                        {["awaiting_confirmation", "parent_pending", "ready", "consumed"].includes(
-                          candidate.reservation.status,
-                        ) && (
+                        {[
+                          "awaiting_confirmation",
+                          "parent_pending",
+                          "ready",
+                          "declined",
+                          "consumed",
+                        ].includes(candidate.reservation.status) && (
                           <button
                             type="button"
                             disabled={pending || !!unresolved}
