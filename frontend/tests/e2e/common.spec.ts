@@ -34,6 +34,7 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
   unknownTime.completion.evidence = {
     result: { conclusion: "<img src=x onerror=alert(1)>", evidence: ["比較した"] },
     assessment: null,
+    ...JSON.parse('{"__proto__":"prototype evidence","constructor":"constructor evidence"}'),
   };
   unknownTime.researchResult = unknownTime.completion.evidence.result;
   unknownTime.coverage = { claims: "reported", questions: "reported", pullRequests: "incomplete" };
@@ -106,6 +107,8 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await expect(detail).toContainText("結論: <img src=x onerror=alert(1)>");
     await expect(detail.locator("img")).toHaveCount(0);
     await expect(detail.getByText("根拠: 比較した")).toHaveCount(1);
+    await expect(detail).toContainText("__proto__: prototype evidence");
+    await expect(detail).toContainText("constructor: constructor evidence");
     await expect(detail).toContainText("情報不足: PRは未確認");
     await expect(detail).not.toContainText("情報不足: 担当の申告は未確認");
 
@@ -148,6 +151,43 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
 
     await expect(detail).toContainText("照合結果: 未確認");
     expect(posts).toEqual(["mark-read", "mark-read"]);
+  } finally {
+    server.kill();
+
+    await once(server, "close");
+    await rm(desk, { recursive: true, force: true });
+  }
+});
+
+test("isolated Crew output displays a parent-only research result as unverified", async ({
+  page,
+}) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-crew-report-"));
+  const server = spawn("../target/debug/harnexus-desk", [
+    "report",
+    "--desk",
+    desk,
+    "--input",
+    "../tests/fixtures/common-report/crew-research.json",
+  ]);
+  try {
+    const url = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      once(server, "close").then(([code]) => {
+        throw new Error(`server exited ${code}`);
+      }),
+    ]);
+
+    await page.goto(url);
+    await page.getByRole("button", { name: "架空の調査の詳細を開く" }).click();
+    const detail = page.locator("#detail");
+
+    await expect(detail).toContainText("報告された調査結果");
+    await expect(detail).toContainText("結論: 案A");
+    await expect(detail).toContainText("根拠: 架空の比較");
+    await expect(detail).toContainText("照合結果: 未確認");
+    await expect(detail).toContainText("親単独の調査には独立した評価がありません");
+    await expect(detail).not.toContainText("情報不足: 担当の申告は未確認");
   } finally {
     server.kill();
 

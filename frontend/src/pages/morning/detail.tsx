@@ -56,7 +56,11 @@ function Evidence({ value, label }: { value: JsonValue; label: string }) {
         <strong>{label}</strong>
         <div className="evidence-fields">
           {Object.entries(value).map(([key, item]) => (
-            <Evidence key={key} label={evidenceLabels[key] || key} value={item} />
+            <Evidence
+              key={key}
+              label={Object.hasOwn(evidenceLabels, key) ? evidenceLabels[key] : key}
+              value={item}
+            />
           ))}
         </div>
       </div>
@@ -102,7 +106,7 @@ function GoalEvidence({ common }: { common: NonNullable<Row["item"]["common"]> }
       <p>照合結果は統括役の最終受理や操作権限を表しません。</p>
       {common.researchResult && (
         <div>
-          <h3>担当の調査結果</h3>
+          <h3>報告された調査結果</h3>
           <p>結論: {common.researchResult.conclusion}</p>
           {common.researchResult.evidence.map((item, i) => (
             <p key={i}>根拠: {item}</p>
