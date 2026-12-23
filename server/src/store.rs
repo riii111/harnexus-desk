@@ -32,6 +32,9 @@ const SCHEMA: &str = r"
         CREATE UNIQUE INDEX IF NOT EXISTS one_active_per_worker
             ON consultations(worker)
             WHERE state IN ('reserved', 'unknown', 'sent');
+        CREATE TABLE IF NOT EXISTS consultation_resolutions (
+            id TEXT PRIMARY KEY, evidence TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS snapshots (
             item TEXT PRIMARY KEY, data TEXT NOT NULL, checked TEXT NOT NULL,
             error TEXT
