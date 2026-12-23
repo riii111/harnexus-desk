@@ -8,10 +8,115 @@ import {
 } from "../../features/consultation/consultation";
 import type { Row } from "../../features/report/report";
 import type { Desk } from "../../features/report/use-report";
+import type { JsonValue } from "../../shared/api/report";
 import { identity } from "../../shared/api/report";
 import { useScrollPosition, useModalDialog } from "../../shared/hooks/use-dom";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
 import { shortTime } from "../../shared/lib/short-time";
+
+const evidenceLabels: Record<string, string> = {
+  result: "評価対象の調査結果",
+  assessment: "親の評価",
+  goal: "評価した目標",
+  verdict: "評価",
+  reason: "理由",
+  conclusion: "結論",
+  evidence: "根拠",
+  target: "親の指定",
+  reported: "担当の申告",
+  repository: "リポジトリ",
+  head: "対象版",
+  pr: "PR",
+  observation: "観測",
+  url: "URL",
+  fixedChecks: "対象版のCI",
+  data: "結果",
+  status: "状態",
+  requiredStatus: "必須CIの照合",
+  checks: "CI",
+  state: "状態",
+  name: "名前",
+};
+
+function Evidence({ value, label }: { value: JsonValue; label: string }) {
+  if (value === null) return <p>{label}: 不明</p>;
+  if (Array.isArray(value)) {
+    return (
+      <div>
+        <strong>{label}</strong>
+        {value.map((item, i) => (
+          <Evidence key={i} label={`${i + 1}`} value={item} />
+        ))}
+      </div>
+    );
+  }
+  if (typeof value === "object") {
+    return (
+      <div>
+        <strong>{label}</strong>
+        <div className="evidence-fields">
+          {Object.entries(value).map(([key, item]) => (
+            <Evidence
+              key={key}
+              label={Object.hasOwn(evidenceLabels, key) ? evidenceLabels[key] : key}
+              value={item}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <p>
+      {label}: {String(value)}
+    </p>
+  );
+}
+
+function GoalEvidence({ common }: { common: NonNullable<Row["item"]["common"]> }) {
+  const evidence = common.evidence;
+  let display = evidence;
+  if (
+    evidence &&
+    !Array.isArray(evidence) &&
+    typeof evidence === "object" &&
+    common.researchResult
+  ) {
+    display = { ...evidence };
+    if (JSON.stringify(display.result) === JSON.stringify(common.researchResult)) {
+      delete display.result;
+    }
+    if (
+      display.assessment &&
+      !Array.isArray(display.assessment) &&
+      typeof display.assessment === "object"
+    ) {
+      const assessment = { ...display.assessment };
+      if (JSON.stringify(assessment.result) === JSON.stringify(common.researchResult)) {
+        delete assessment.result;
+      }
+      display.assessment = assessment;
+    }
+  }
+
+  return (
+    <section>
+      {common.reason && <p>照合理由: {common.reason}</p>}
+      <p>照合結果は統括役の最終受理や操作権限を表しません。</p>
+      {common.researchResult && (
+        <div>
+          <h3>報告された調査結果</h3>
+          <p>結論: {common.researchResult.conclusion}</p>
+          {common.researchResult.evidence.map((item, i) => (
+            <p key={i}>根拠: {item}</p>
+          ))}
+        </div>
+      )}
+      {display !== null && display !== undefined && <Evidence label="照合の根拠" value={display} />}
+    </section>
+  );
+}
 
 function Report({ row, desk }: { row: Row; desk: Desk }) {
   const { item, column } = row,
@@ -148,6 +253,7 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
             到達目標: {item.common.target} · 次の担当: {item.common.nextActor}
           </p>
           <p>照合結果: {item.common.verified ? "確認済み" : "未確認"}</p>
+          <GoalEvidence common={item.common} />
           {item.checked && (
             <p>
               更新時刻:{" "}

@@ -1,4 +1,11 @@
-import type { Item, PrGraphEntry, Pull, Question, Report } from "../../shared/api/report.ts";
+import type {
+  Item,
+  JsonValue,
+  PrGraphEntry,
+  Pull,
+  Question,
+  Report,
+} from "../../shared/api/report.ts";
 import { empty } from "./report.ts";
 
 export type TaskIdentity = { parentThreadId: string; generation: string; taskId: string };
@@ -22,13 +29,22 @@ export type CommonTask = {
   nextActor: "person" | "coordinator" | "worker" | "none" | "unknown";
   updatedAt: string | null;
   revision: string;
+  researchResult?: { conclusion: string; evidence: string[] } | null;
   completion:
     | {
         target: "research" | "implementation" | "draft_pr" | "merge";
         claimed: string;
         verified: boolean;
+        reason?: string | null;
+        evidence?: JsonValue;
       }
-    | { target: "unknown"; claimed: string; verified: false };
+    | {
+        target: "unknown";
+        claimed: string;
+        verified: false;
+        reason?: string | null;
+        evidence?: JsonValue;
+      };
   coverage?: Record<string, string>;
   questions: CommonQuestion[];
   pullRequests: PrGraphEntry[];
@@ -99,7 +115,7 @@ export function project(report: CommonReport): Report {
       `担当の申告: ${task.completion.claimed}`,
       `次の担当: ${actor}`,
       ...Object.entries(task.coverage || {})
-        .filter(([, value]) => value !== "complete" && value !== "observed")
+        .filter(([, value]) => !["complete", "observed", "reported"].includes(value))
         .map(
           ([key]) =>
             `情報不足: ${
@@ -129,6 +145,9 @@ export function project(report: CommonReport): Report {
         pullRequests: task.pullRequests.map((pr) => pr.url),
         pulls,
         verified: task.completion.verified,
+        reason: task.completion.reason,
+        evidence: task.completion.evidence,
+        researchResult: task.researchResult,
       },
       observation: {
         worker: {

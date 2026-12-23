@@ -17,11 +17,27 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
   other.updatedAt = "2026-01-03T00:00:00Z";
   other.completion.target = "merge";
   other.completion.verified = true;
+  other.completion.reason = "対象版のマージを確認";
+  other.completion.evidence = [
+    {
+      url: "https://github.com/example/one/pull/1",
+      observation: { pr: { head: "abc123", state: "MERGED" } },
+    },
+  ];
   report.tasks.push(other);
   const unknownTime = structuredClone(report.tasks[0]);
   unknownTime.identity.taskId = "unknown-time";
   unknownTime.title = "時刻不明の調査";
   unknownTime.updatedAt = null;
+  unknownTime.completion.target = "research";
+  unknownTime.completion.reason = "親の評価がありません";
+  unknownTime.completion.evidence = {
+    result: { conclusion: "<img src=x onerror=alert(1)>", evidence: ["比較した"] },
+    assessment: null,
+    ...JSON.parse('{"__proto__":"prototype evidence","constructor":"constructor evidence"}'),
+  };
+  unknownTime.researchResult = unknownTime.completion.evidence.result;
+  unknownTime.coverage = { claims: "reported", questions: "reported", pullRequests: "incomplete" };
   report.tasks.push(unknownTime);
   const input = join(desk, "report.json");
 
@@ -33,10 +49,11 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     "--input",
     input,
   ]);
+  const closed = once(server, "close");
   try {
     const url = await Promise.race([
       once(server.stdout, "data").then(([data]) => String(data).trim()),
-      once(server, "close").then(([code]) => {
+      closed.then(([code]) => {
         throw new Error(`server exited ${code}`);
       }),
     ]);
@@ -87,6 +104,14 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await unknownCard.click();
 
     await expect(detail).toContainText("更新時刻: 不明");
+    await expect(detail).toContainText("照合理由: 親の評価がありません");
+    await expect(detail).toContainText("結論: <img src=x onerror=alert(1)>");
+    await expect(detail.locator("img")).toHaveCount(0);
+    await expect(detail.getByText("根拠: 比較した")).toHaveCount(1);
+    await expect(detail).toContainText("__proto__: prototype evidence");
+    await expect(detail).toContainText("constructor: constructor evidence");
+    await expect(detail).toContainText("情報不足: PRは未確認");
+    await expect(detail).not.toContainText("情報不足: 担当の申告は未確認");
 
     await detail.getByRole("button", { name: "既読にする" }).click();
 
@@ -101,6 +126,8 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
 
     await expect(detail).toContainText("照合結果: 確認済み");
     await expect(detail).toContainText("到達目標: マージ");
+    await expect(detail).toContainText("照合理由: 対象版のマージを確認");
+    await expect(detail).toContainText("対象版: abc123");
     await expect(detail.locator("time")).toHaveAttribute("datetime", "2026-01-03T00:00:00Z");
 
     await page.keyboard.press("Escape");
@@ -126,9 +153,53 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await expect(detail).toContainText("照合結果: 未確認");
     expect(posts).toEqual(["mark-read", "mark-read"]);
   } finally {
-    server.kill();
+    if (server.exitCode === null && server.signalCode === null) {
+      server.kill();
+    }
 
-    await once(server, "close");
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});
+
+test("isolated Crew output displays a parent-only research result as unverified", async ({
+  page,
+}) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-crew-report-"));
+  const server = spawn("../target/debug/harnexus-desk", [
+    "report",
+    "--desk",
+    desk,
+    "--input",
+    "../tests/fixtures/common-report/crew-research.json",
+  ]);
+  const closed = once(server, "close");
+  try {
+    const url = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      closed.then(([code]) => {
+        throw new Error(`server exited ${code}`);
+      }),
+    ]);
+
+    await page.goto(url);
+    await page.getByRole("button", { name: "架空の調査の詳細を開く" }).click();
+    const detail = page.locator("#detail");
+
+    await expect(detail).toContainText("報告された調査結果");
+    await expect(detail).toContainText("結論: 案A");
+    await expect(detail).toContainText("根拠: 架空の比較");
+    await expect(detail).toContainText("照合結果: 未確認");
+    await expect(detail).toContainText("親単独の調査には独立した評価がありません");
+    await expect(detail).not.toContainText("情報不足: 担当の申告は未確認");
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) {
+      server.kill();
+    }
+
+    await closed;
+
     await rm(desk, { recursive: true, force: true });
   }
 });

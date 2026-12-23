@@ -46,6 +46,13 @@ export type Pull = {
   checked?: string;
   ciChecked?: string;
 };
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue };
 export type Observation = {
   worker?: Worker;
   pr?: Pull;
@@ -91,6 +98,9 @@ export type Item = {
     pullRequests: string[];
     pulls: Pull[];
     verified: boolean;
+    reason?: string | null;
+    evidence?: JsonValue;
+    researchResult?: { conclusion: string; evidence: string[] } | null;
   };
 };
 export type Choice = { choice?: string; other?: string };
