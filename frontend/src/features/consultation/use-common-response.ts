@@ -1,5 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 
+import { failedDrafts, subscribeDrafts } from "./common-response-drafts";
+
 export function useResponseLoad(load: () => Promise<void>) {
   useEffect(() => {
     void load();
@@ -29,4 +31,19 @@ export function useResponseTimer(
     },
     [timer, pending],
   );
+}
+
+export function useFailedResponseDrafts(target: string, refresh: () => Promise<void>) {
+  const [failures, setFailures] = useState(() => failedDrafts(target));
+
+  useEffect(
+    () =>
+      subscribeDrafts(() => {
+        setFailures(failedDrafts(target));
+        void refresh();
+      }),
+    [target, refresh],
+  );
+
+  return failures;
 }

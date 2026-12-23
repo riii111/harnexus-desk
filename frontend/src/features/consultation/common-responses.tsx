@@ -1,7 +1,13 @@
 import { useCallback, useRef, useState } from "react";
 
 import type { Item } from "../../shared/api/report";
-import { useResponseClock, useResponseLoad, useResponseTimer } from "./use-common-response";
+import { post, saveDraft } from "./common-response-drafts";
+import {
+  useFailedResponseDrafts,
+  useResponseClock,
+  useResponseLoad,
+  useResponseTimer,
+} from "./use-common-response";
 
 type Snapshot = { status: string; revision?: string; expiresAt?: string; questions?: Question[] };
 type Question = {
@@ -17,6 +23,8 @@ type Draft = {
   read_revision: string;
   snapshot: Snapshot;
   body: { option?: string; text?: string };
+  version: number;
+  id?: string;
 };
 type Operation = {
   id: string;
@@ -26,18 +34,10 @@ type Operation = {
   snapshotRevision: string;
   response: { option?: string; text?: string };
 };
-type Context = { snapshot: Snapshot; local: { drafts: Draft[]; operations: Operation[] } };
-
-async function post<T>(path: string, input: object): Promise<T> {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!response.ok) throw new Error("操作を確認できません");
-
-  return response.json() as Promise<T>;
-}
+type Context = {
+  snapshot: Snapshot;
+  local: { drafts: Draft[]; operations: Operation[]; archived?: Draft[] };
+};
 
 function Form({
   item,
@@ -67,9 +67,9 @@ function Form({
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pending = useRef<(() => void) | undefined>(undefined);
-  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
   const sending = useRef(false);
   const changed = useRef(false);
+  const latest = useRef(value);
   const response = (text: string) =>
     question
       ? { kind: "answer", questionId: question.id, option: text }
@@ -77,31 +77,22 @@ function Form({
   const save = (text: string) => {
     clearTimeout(timer.current);
     pending.current = undefined;
-    const next = queue.current
-      .catch(() => false)
-      .then(async () => {
-        try {
-          await post("response-draft", {
-            target: item.key,
-            revision,
-            snapshot,
-            response: response(text),
-          });
-          setError("");
 
-          return true;
-        } catch {
-          setError("下書きを保存できませんでした。対象を確認してください。");
+    return saveDraft(
+      { target: item.key, revision, snapshot, response: response(text) },
+      draft?.version ?? 0,
+    ).then((saved) => {
+      if (saved && latest.current === text) changed.current = false;
+      setError(
+        saved ? "" : "下書きを現在の対象に保存できませんでした。旧下書きを確認してください。",
+      );
 
-          return false;
-        }
-      });
-    queue.current = next;
-
-    return next;
+      return saved;
+    });
   };
   const edit = (text: string) => {
     changed.current = true;
+    latest.current = text;
     setValue(text);
     clearTimeout(timer.current);
     pending.current = () => void save(text);
@@ -201,6 +192,8 @@ export function CommonResponses({ item }: { item: Item }) {
 
   useResponseLoad(refresh);
 
+  const failures = useFailedResponseDrafts(item.key, refresh);
+
   if (!context) return <p>{error || "回答先を確認中です。"}</p>;
   const { snapshot, local } = context;
   const blocked = (question?: Question) =>
@@ -263,6 +256,22 @@ export function CommonResponses({ item }: { item: Item }) {
               。保存済みの下書き: {draft.body.option}
             </p>
           ))}
+      {(local.archived || []).map((draft) => (
+        <p key={draft.id}>
+          旧版の下書き:{" "}
+          {draft.snapshot.questions?.find((question) => question.id === draft.question_id)?.text ||
+            "追加相談"}{" "}
+          · {draft.body.option || draft.body.text}
+        </p>
+      ))}
+      {failures.map((draft) => (
+        <p className="warning" key={draft.id}>
+          保存できなかった旧版の下書き:{" "}
+          {draft.snapshot.questions?.find((question) => question.id === draft.response.questionId)
+            ?.text || "追加相談"}{" "}
+          · {draft.response.option || draft.response.text}
+        </p>
+      ))}
       {local.operations.map((operation) => (
         <p key={operation.id}>
           送達状態: {operation.state} · 内容: {operation.response.option || operation.response.text}{" "}

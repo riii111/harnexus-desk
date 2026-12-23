@@ -230,10 +230,8 @@ pub(crate) fn save_response_draft(
     target: &str,
     kind: &str,
     question_id: &str,
-    read_revision: &str,
-    snapshot: &Value,
-    body: &Value,
-) -> Result<()> {
+    input: &Value,
+) -> Result<u64> {
     ensure!(
         matches!(kind, "answer" | "consultation"),
         "invalid draft kind"
@@ -243,20 +241,42 @@ pub(crate) fn save_response_draft(
             || (kind == "consultation" && question_id.is_empty()),
         "invalid question"
     );
-    ensure!(snapshot.is_object() && body.is_object(), "invalid draft");
+    let snapshot = &input["snapshot"];
+    let body = &input["response"];
+    let revision = input["revision"].as_str().context("invalid revision")?;
+    let expected = input["expectedVersion"]
+        .as_u64()
+        .context("invalid draft version")?;
+    let expected_sql = i64::try_from(expected).context("invalid draft version")?;
+    ensure!(
+        expected < i64::MAX as u64 && snapshot.is_object() && body.is_object(),
+        "invalid draft"
+    );
     let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
-    db.execute(
-        "INSERT INTO common_response_drafts VALUES (?,?,?,?,?,?) ON CONFLICT(target,kind,question_id) DO UPDATE SET read_revision=excluded.read_revision,snapshot=excluded.snapshot,body=excluded.body",
-        params![target, kind, question_id, read_revision, snapshot.to_string(), body.to_string()],
-    )?;
-    Ok(())
+    let changed = if expected == 0 {
+        db.execute(
+            "INSERT OR IGNORE INTO common_response_drafts VALUES (?,?,?,?,?,?,1)",
+            params![
+                target,
+                kind,
+                question_id,
+                revision,
+                snapshot.to_string(),
+                body.to_string()
+            ],
+        )?
+    } else {
+        db.execute("UPDATE common_response_drafts SET read_revision=?,snapshot=?,body=?,version=version+1 WHERE target=? AND kind=? AND question_id=? AND version=?", params![revision,snapshot.to_string(),body.to_string(),target,kind,question_id,expected_sql])?
+    };
+    ensure!(changed == 1, "draft changed");
+    Ok(expected + 1)
 }
 
 pub(crate) fn response_state(desk: &Path, target: &str) -> Result<Value> {
     let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
     let mut drafts = crate::rows(
         &db,
-        "SELECT kind,question_id,read_revision,snapshot,body FROM common_response_drafts WHERE target=?",
+        "SELECT kind,question_id,read_revision,snapshot,body,version FROM common_response_drafts WHERE target=?",
         [target],
     )?;
     for draft in &mut drafts {
@@ -279,7 +299,61 @@ pub(crate) fn response_state(desk: &Path, target: &str) -> Result<Value> {
             .context("invalid operation")?
             .remove("wire");
     }
-    Ok(json!({"drafts":drafts,"operations":operations}))
+    let mut archived = crate::rows(
+        &db,
+        "SELECT id,kind,question_id,read_revision,snapshot,body FROM common_response_archive WHERE target=? ORDER BY rowid",
+        [target],
+    )?;
+    for draft in &mut archived {
+        for field in ["snapshot", "body"] {
+            draft[field] =
+                serde_json::from_str(draft[field].as_str().context("invalid archived draft")?)?;
+        }
+    }
+    Ok(json!({"drafts":drafts,"operations":operations,"archived":archived}))
+}
+
+pub(crate) fn archive_response_draft(
+    desk: &Path,
+    target: &str,
+    revision: &str,
+    snapshot: &Value,
+    body: &Value,
+) -> Result<()> {
+    ensure!(snapshot.is_object() && body.is_object(), "invalid draft");
+    let (kind, question_id) = match body["kind"].as_str() {
+        Some("answer") if body.as_object().is_some_and(|fields| fields.len() == 3) => {
+            let id = body["questionId"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .context("invalid question")?;
+            ensure!(body["option"].is_string(), "invalid option");
+            ("answer", id)
+        }
+        Some("consultation")
+            if body.as_object().is_some_and(|fields| fields.len() == 2)
+                && body["text"]
+                    .as_str()
+                    .is_some_and(|s| s.trim().encode_utf16().count() <= 64_000) =>
+        {
+            ("consultation", "")
+        }
+        _ => anyhow::bail!("invalid draft"),
+    };
+    let db = store::connect_common(&desk.join("runs/report.sqlite3"))?;
+    db.execute(
+        "INSERT INTO common_response_archive VALUES (?,?,?,?,?,?,?)",
+        params![
+            uuid::Uuid::new_v4().to_string(),
+            target,
+            kind,
+            question_id,
+            revision,
+            snapshot.to_string(),
+            body.to_string()
+        ],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn reserve_response(

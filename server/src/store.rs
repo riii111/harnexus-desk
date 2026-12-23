@@ -100,11 +100,17 @@ pub(crate) fn connect_common(path: &Path) -> Result<Connection> {
         CREATE TABLE IF NOT EXISTS common_response_drafts (
             target TEXT NOT NULL, kind TEXT NOT NULL, question_id TEXT NOT NULL,
             read_revision TEXT NOT NULL, snapshot TEXT NOT NULL, body TEXT NOT NULL,
+            version INTEGER NOT NULL,
             PRIMARY KEY(target,kind,question_id)
         );
         CREATE TABLE IF NOT EXISTS common_response_operations (
             id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL,
             question_id TEXT NOT NULL, wire TEXT NOT NULL, state TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS common_response_archive (
+            id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL,
+            question_id TEXT NOT NULL, read_revision TEXT NOT NULL,
+            snapshot TEXT NOT NULL, body TEXT NOT NULL
         );")?;
     Ok(db)
 }

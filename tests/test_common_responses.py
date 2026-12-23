@@ -108,7 +108,7 @@ else:
         status, context = self.post("response-context", request)
         self.assertEqual(status, 200)
         response = {"kind": "answer", "questionId": "method", "option": "方法A"}
-        payload = {**request, "snapshot": context["snapshot"], "response": response}
+        payload = {**request, "snapshot": context["snapshot"], "response": response, "expectedVersion": 0}
         self.assertEqual(self.post("response-draft", payload)[0], 200)
         self.stop()
         self.start()
@@ -208,14 +208,30 @@ else:
         self.start()
         request = self.context()
         _, context = self.post("response-context", request)
-        answer = {**request, "snapshot": context["snapshot"], "response": {"kind": "answer", "questionId": "q0", "option": "方法A"}}
+        answer = {**request, "snapshot": context["snapshot"], "response": {"kind": "answer", "questionId": "q0", "option": "方法A"}, "expectedVersion": 0}
         self.assertEqual(self.post("response-draft", answer)[0], 200)
-        consultation = {**request, "snapshot": context["snapshot"], "response": {"kind": "consultation", "text": "参" * 64000}}
+        consultation = {**request, "snapshot": context["snapshot"], "response": {"kind": "consultation", "text": "参" * 64000}, "expectedVersion": 0}
         self.assertEqual(self.post("response-draft", consultation)[0], 200)
         self.outcome.write_text("done")
         self.assertEqual(self.post("response-send", consultation)[0], 200)
         consultation["response"]["text"] += "参"
         self.assertEqual(self.post("response-send", consultation)[0], 409)
+
+    def test_draft_compare_and_swap_and_archive_never_overwrite_newer_edit(self):
+        self.start()
+        request = self.context()
+        _, context = self.post("response-context", request)
+        base = {**request, "snapshot": context["snapshot"], "expectedVersion": 0}
+        newer = {**base, "response": {"kind": "consultation", "text": "newer"}}
+        older = {**base, "response": {"kind": "consultation", "text": "older"}}
+        self.assertEqual(self.post("response-draft", newer)[1]["version"], 1)
+        self.assertEqual(self.post("response-draft", older)[0], 409)
+        self.assertEqual(self.post("response-archive", older)[0], 200)
+        _, context = self.post("response-context", request)
+        self.assertEqual(context["local"]["drafts"][0]["body"]["text"], "newer")
+        self.assertEqual(context["local"]["archived"][0]["body"]["text"], "older")
+        next_edit = {**newer, "expectedVersion": 1, "response": {"kind": "consultation", "text": "latest"}}
+        self.assertEqual(self.post("response-draft", next_edit)[1]["version"], 2)
 
     def test_superseded_not_sent_allows_only_a_different_question(self):
         self.start()

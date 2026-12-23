@@ -236,6 +236,7 @@ test("registered response drafts survive reload and an uncertain delivery cannot
     read_revision: string;
     snapshot: object;
     body: object;
+    version: number;
   }[] = [];
   const operations: object[] = [];
   let sends = 0;
@@ -263,6 +264,12 @@ test("registered response drafts survive reload and an uncertain delivery cannot
           read_revision: input.revision,
           snapshot: input.snapshot,
           body: input.response,
+          version:
+            (drafts.find(
+              (entry) =>
+                entry.kind === input.response.kind &&
+                entry.question_id === (input.response.questionId || ""),
+            )?.version || 0) + 1,
         };
         const previous = drafts.findIndex(
           (entry) => entry.kind === draft.kind && entry.question_id === draft.question_id,
@@ -281,7 +288,11 @@ test("registered response drafts survive reload and an uncertain delivery cannot
         });
       }
       const result =
-        action === "response-context" ? { snapshot, local: { drafts, operations } } : {};
+        action === "response-context"
+          ? { snapshot, local: { drafts, operations, archived: [] } }
+          : action === "response-draft"
+            ? { version: drafts.at(-1)?.version }
+            : {};
 
       await route.fulfill({ json: result });
     });
@@ -353,6 +364,154 @@ test("registered response drafts survive reload and an uncertain delivery cannot
     await expect(page.getByRole("button", { name: "親へ送る" }).first()).toBeDisabled();
     expect(sends).toBe(1);
   } finally {
+    if (server.exitCode === null && server.signalCode === null) server.kill();
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});
+
+test("in-flight drafts survive registration changes and detail reopening", async ({ page }) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-response-race-"));
+  const server = spawn("../target/debug/harnexus-desk", [
+    "report",
+    "--desk",
+    desk,
+    "--input",
+    "../tests/fixtures/common-report/report.json",
+  ]);
+  const closed = once(server, "close");
+  let snapshot = {
+    status: "registered",
+    revision: "v1",
+    expiresAt: "2099-01-01T00:00:00Z",
+    questions: [],
+  };
+  let draft: object | undefined;
+  let version = 0;
+  const archived: object[] = [];
+  let heldText = "v1 pending";
+  let release = () => {};
+  let arrived = () => {};
+  let arrival = new Promise<void>((resolve) => {
+    arrived = resolve;
+  });
+  let hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const operations = [
+    {
+      id: "previous",
+      kind: "consultation",
+      question_id: "",
+      state: "done",
+      snapshotRevision: "v1",
+      response: { text: "以前の相談" },
+    },
+  ];
+  try {
+    const url = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      closed.then(([code]) => {
+        throw new Error(`server exited ${code}`);
+      }),
+    ]);
+
+    await page.route("**/state", async (route) => {
+      const response = await route.fetch();
+
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), responsesEnabled: true },
+      });
+    });
+    await page.route("**/response-*", async (route) => {
+      const action = new URL(route.request().url()).pathname.split("/").at(-1);
+      const input = route.request().postDataJSON();
+      if (action === "response-draft") {
+        if (input.response.text === heldText) {
+          arrived();
+          await hold;
+        }
+        if (input.snapshot.revision !== snapshot.revision || input.expectedVersion !== version) {
+          await route.fulfill({ status: 409, json: {} });
+
+          return;
+        }
+        version++;
+        draft = {
+          kind: "consultation",
+          question_id: "",
+          read_revision: input.revision,
+          snapshot: input.snapshot,
+          body: input.response,
+          version,
+        };
+
+        await route.fulfill({ json: { version } });
+
+        return;
+      }
+      if (action === "response-archive") {
+        archived.push({
+          id: `old-${archived.length}`,
+          kind: "consultation",
+          question_id: "",
+          read_revision: input.revision,
+          snapshot: input.snapshot,
+          body: input.response,
+        });
+      }
+      const result =
+        action === "response-context"
+          ? { snapshot, local: { drafts: draft ? [draft] : [], operations, archived } }
+          : {};
+
+      await route.fulfill({ json: result });
+    });
+    await page.goto(url);
+    const card = page.getByRole("button", { name: "依存関係の調査の詳細を開く" });
+
+    await card.click();
+    const consultation = page.getByLabel("統括役への追加相談");
+
+    await consultation.fill("v1 pending");
+    await arrival;
+    snapshot = { ...snapshot, revision: "v2" };
+
+    await page.getByRole("button", { name: "照会" }).click();
+
+    await expect(consultation).toHaveValue("");
+
+    release();
+
+    await expect(page.getByText("旧版の下書き: 追加相談 · v1 pending")).toBeVisible();
+    await expect(consultation).toHaveValue("");
+
+    heldText = "A";
+    arrival = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    await consultation.fill("A");
+    await arrival;
+
+    await page.keyboard.press("Escape");
+    await card.click();
+    await page.getByLabel("統括役への追加相談").fill("B");
+    release();
+
+    await expect.poll(() => version).toBe(2);
+
+    await page.reload();
+    await card.click();
+
+    await expect(page.getByLabel("統括役への追加相談")).toHaveValue("B");
+  } finally {
+    release();
     if (server.exitCode === null && server.signalCode === null) server.kill();
     await closed;
 

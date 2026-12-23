@@ -526,6 +526,18 @@ async fn response_http(server: &Server, name: &str, req: Request) -> Response {
     if !server.source.permits_target(target) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    if name == "response-archive" {
+        return match common_store::archive_response_draft(
+            &server.desk,
+            target,
+            revision,
+            &data["snapshot"],
+            &data["response"],
+        ) {
+            Ok(()) => Json(json!({})).into_response(),
+            Err(_) => StatusCode::CONFLICT.into_response(),
+        };
+    }
     let _guard = if matches!(name, "response-send" | "response-status" | "response-retry") {
         let desk = server.desk.clone();
         match tokio::task::spawn_blocking(move || common_store::response_lock(&desk)).await {
@@ -599,21 +611,11 @@ async fn response_action(
         return conflict();
     };
     if name == "response-draft" {
-        let Some(revision) = task["revision"].as_str() else {
-            return conflict();
-        };
-        return match common_store::save_response_draft(
-            &server.desk,
-            target,
-            kind,
-            question_id,
-            revision,
-            &snapshot,
-            &response,
-        ) {
-            Ok(()) => Json(json!({})).into_response(),
-            Err(_) => unavailable(),
-        };
+        return common_store::save_response_draft(&server.desk, target, kind, question_id, data)
+            .map_or_else(
+                |_| conflict(),
+                |version| Json(json!({"version":version})).into_response(),
+            );
     }
     if !matches!(name, "response-send" | "response-retry") {
         return StatusCode::NOT_FOUND.into_response();
