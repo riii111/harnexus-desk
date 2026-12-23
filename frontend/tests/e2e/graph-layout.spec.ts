@@ -113,7 +113,7 @@ for (const width of [1440, 600]) {
         )
         .toBe(true);
 
-      await expect(page.locator(".prnode").first()).toHaveAttribute("title", new RegExp(title));
+      await expect(page.locator(".prnode").first()).toHaveAccessibleName(new RegExp(title));
 
       state = {
         ...state,
@@ -247,6 +247,12 @@ test("six projects wrap at actual size and hidden dependencies still gate candid
 
     await expect(page.locator(".pr-hint")).toContainText("必須CI通過");
 
+    await page.mouse.move(750, 450);
+    await page.mouse.wheel(0, 100);
+
+    await expect(page.locator(".pr-hint")).toHaveCount(0);
+
+    await page.mouse.wheel(0, -100);
     await child.evaluate((node) => (node as HTMLElement).blur());
     entries[4].dependsOn = [entries[0].url];
 

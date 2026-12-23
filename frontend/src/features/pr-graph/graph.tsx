@@ -26,6 +26,7 @@ import {
   UserCheck,
   UserX,
   UserRound,
+  UserRoundClock,
   GitBranch,
 } from "lucide-react";
 import { useState } from "react";
@@ -38,13 +39,24 @@ import { prGraphView, prStatus } from "./pr-graph";
 import { useGraphWidth } from "./use-graph-width";
 
 type GraphNode = Node<
-  { entry: PrGraphEntry; onSelect: () => void; status: ReturnType<typeof prStatus>; group: string },
+  {
+    viewportRevision: number;
+    entry: PrGraphEntry;
+    onSelect: () => void;
+    status: ReturnType<typeof prStatus>;
+    group: string;
+  },
   "live"
 >;
 
-function LiveNode({ data: { entry, onSelect, status, group } }: NodeProps<GraphNode>) {
+function LiveNode({
+  data: { viewportRevision, entry, onSelect, status, group },
+}: NodeProps<GraphNode>) {
   const { state, candidate, blockers, ci, review, waiting, hasDependencies } = status;
-  const [anchor, setAnchor] = useState<DOMRect>();
+  const [hint, setHint] = useState<{ rect: DOMRect; revision: number }>();
+  const anchor = hint?.revision === viewportRevision ? hint.rect : undefined;
+  const showHint = (button: HTMLButtonElement) =>
+    setHint({ rect: button.getBoundingClientRect(), revision: viewportRevision });
   const Icon =
     {
       Merged: GitMerge,
@@ -62,10 +74,28 @@ function LiveNode({ data: { entry, onSelect, status, group } }: NodeProps<GraphN
           ? Clock
           : CircleHelp;
   const ReviewIcon =
-    review === "APPROVED" ? UserCheck : review === "CHANGES_REQUESTED" ? UserX : UserRound;
+    review === "APPROVED"
+      ? UserCheck
+      : review === "CHANGES_REQUESTED"
+        ? UserX
+        : review === "REVIEW_REQUIRED"
+          ? UserRoundClock
+          : UserRound;
   const title = entry.title || entry.branches?.title || "タイトル取得不可";
   const number = "#" + entry.url.split("/").pop();
   const reason = candidate ? "マージ候補" : blockers[0] || state;
+  const tone =
+    state !== "Open" || entry.stale || entry.error
+      ? ""
+      : entry.snapshot?.merge === "DIRTY"
+        ? "red"
+        : waiting.length
+          ? "purple"
+          : ci === "failure" || review === "CHANGES_REQUESTED"
+            ? "red"
+            : ci === "pending" || review === "REVIEW_REQUIRED"
+              ? "orange"
+              : "";
   const details = [
     state + " PR " + number,
     group,
@@ -82,20 +112,19 @@ function LiveNode({ data: { entry, onSelect, status, group } }: NodeProps<GraphN
 
   return (
     <button
-      onMouseEnter={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
-      onMouseLeave={() => setAnchor(undefined)}
+      onMouseEnter={(e) => showHint(e.currentTarget)}
+      onMouseLeave={() => setHint(undefined)}
       onFocus={(e) => {
         if (e.currentTarget.matches(":focus-visible")) {
-          setAnchor(e.currentTarget.getBoundingClientRect());
+          showHint(e.currentTarget);
         }
       }}
-      onBlur={() => setAnchor(undefined)}
+      onBlur={() => setHint(undefined)}
       className={`prnode live-pr ${candidate ? "candidate" : ""}`}
       onClick={() => {
-        setAnchor(undefined);
+        setHint(undefined);
         onSelect();
       }}
-      title={details}
       aria-label={details}
     >
       <Handle type="target" position={Position.Top} />
@@ -107,7 +136,10 @@ function LiveNode({ data: { entry, onSelect, status, group } }: NodeProps<GraphN
           <Icon size={17} />
           {number}
         </span>
-        <span className="pr-reason">{reason}</span>
+        <span className="pr-reason">
+          <span className={tone}>{reason}</span>
+          {blockers.length > 1 && <b>+{blockers.length - 1}</b>}
+        </span>
       </span>
       <strong>{title}</strong>
       <span className="pr-signals">
@@ -129,7 +161,7 @@ function LiveNode({ data: { entry, onSelect, status, group } }: NodeProps<GraphN
                   : ""
           }
         />
-        {hasDependencies && <GitBranch size={16} className={waiting.length ? "orange" : "green"} />}
+        {hasDependencies && <GitBranch size={16} className={waiting.length ? "purple" : "green"} />}
         {group && <span className="prnode-group">{group}</span>}
       </span>
       {anchor &&
@@ -231,6 +263,7 @@ function Graph({
   allItems: { item: Item }[];
   open: (key: string) => void;
 }) {
+  const [viewportRevision, moved] = useState(0);
   const [selected, select] = useState<string>();
   const { container, width: viewportWidth } = useGraphWidth();
 
@@ -284,6 +317,7 @@ function Graph({
         type: "live",
         position: { x, y },
         data: {
+          viewportRevision,
           entry,
           onSelect: () => select(id),
           status: prStatus(entry, relations),
@@ -357,6 +391,7 @@ function Graph({
         nodeTypes={graphNodeTypes}
         edgeTypes={graphEdgeTypes}
         defaultViewport={{ x: 20, y: 20, zoom: 1 }}
+        onMoveStart={() => moved((n) => n + 1)}
         panOnScroll
         zoomOnScroll={false}
         minZoom={0.01}

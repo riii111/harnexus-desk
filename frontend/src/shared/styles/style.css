@@ -609,13 +609,19 @@ progress::-webkit-progress-value {
 .pr-signals svg {
   flex: none;
 }
-.pr-reason,
+.pr-reason span,
 .prnode-group {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.live-pr .purple {
+  color: var(--purple);
+}
 .pr-reason {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 550;

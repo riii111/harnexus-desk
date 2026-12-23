@@ -37,11 +37,13 @@ export function graphLayout(
     })),
   );
   const positions = new Map<string, [number, number]>();
-  let nextY = 0;
+  let linkedHeight = 0;
+  let linkedWidth = 0;
   for (const [id, [x, y]] of linkedPositions) {
     const position: [number, number] = [(x / 277) * stepX, (y / 198) * stepY];
     positions.set(id, position);
-    nextY = Math.max(nextY, position[1] + stepY + 40);
+    linkedHeight = Math.max(linkedHeight, position[1] + stepY);
+    linkedWidth = Math.max(linkedWidth, position[0] + 288);
   }
   const buckets = new Map<string, PrGraphEntry[]>();
   const totals = new Map<string, { merged: number; total: number }>();
@@ -61,7 +63,7 @@ export function graphLayout(
     bucket.push(entry);
     buckets.set(name, bucket);
   }
-  const columns = Math.max(1, Math.floor((viewportWidth - 56) / stepX));
+
   const sections: {
     name: string;
     x: number;
@@ -72,24 +74,24 @@ export function graphLayout(
     total: number;
   }[] = [];
   const available = viewportWidth - 40;
-  let nextX = 0;
+  let nextY = available - linkedWidth >= 264 ? 0 : linkedHeight;
+  let nextX = nextY < linkedHeight ? linkedWidth : 0;
   let rowHeight = 0;
-  const pairColumns = Math.floor((available - 48) / stepX);
   for (const [name, bucket] of buckets) {
+    if (nextX && available - nextX < 264) {
+      nextY += rowHeight + 16;
+      nextX = nextY < linkedHeight ? linkedWidth : 0;
+      rowHeight = 0;
+    }
+    const remaining = available - nextX;
+    const pairColumns = Math.floor((remaining - 48) / stepX);
     const maxColumns =
-      buckets.size > 1 && pairColumns >= 2
-        ? nextX && available - nextX >= 264
-          ? Math.floor((available - nextX - 16) / stepX)
-          : Math.ceil(pairColumns / 2)
-        : columns;
+      !rowHeight && buckets.size > 1 && pairColumns >= 2
+        ? Math.ceil(pairColumns / 2)
+        : Math.max(1, Math.floor((remaining - 16) / stepX));
     const span = Math.min(maxColumns, bucket.length);
     const sectionWidth = span * stepX + 16;
     const height = Math.ceil(bucket.length / span) * 140 + 40;
-    if (nextX && nextX + sectionWidth > available) {
-      nextY += rowHeight + 16;
-      nextX = 0;
-      rowHeight = 0;
-    }
     sections.push({ name, x: nextX, y: nextY, width: sectionWidth, height, ...totals.get(name)! });
     bucket.forEach((entry, index) =>
       positions.set(entry.url.toLowerCase(), [
