@@ -193,6 +193,7 @@ function App() {
               entries={graph}
               allEntries={snapshot.state.prGraph || []}
               items={eligible}
+              allItems={snapshot.items}
               open={snapshot.open}
             />
           ) : (
