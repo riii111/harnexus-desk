@@ -5,7 +5,6 @@
     "dist/**",
     "dist-live/**",
     "dist-picker/**",
-    "dist-reservation/**",
     "test-results/**",
     "package-lock.json"
   ]

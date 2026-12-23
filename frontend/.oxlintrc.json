@@ -59,7 +59,6 @@
         "src/shared/hooks/use-dom.ts",
         "src/features/report/use-report-polling.ts",
         "src/features/consultation/use-common-response.ts",
-        "src/features/reservations/use-reservation-state.ts",
         "src/features/pr-graph/use-graph-width.ts",
         "src/pages/morning/use-live-theme.ts"
       ],

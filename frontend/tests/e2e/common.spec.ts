@@ -1,10 +1,64 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+
+test("explicit parent report shows multiple tasks from a stopped generation", async ({ page }) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-stopped-report-"));
+  const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
+  report.tasks[0].identity = {
+    parentThreadId: "parent",
+    generation: "stopped",
+    taskId: "org/repo#7",
+  };
+  report.tasks[0].title = "Issueの作業";
+  report.tasks[0].coverage = { claims: "reported", questions: "reported" };
+  const manual = structuredClone(report.tasks[0]);
+  manual.identity.taskId = "manual:research";
+  manual.title = "手動の調査";
+  manual.progress = "停止前の報告";
+  report.tasks.push(manual);
+  report.coverage = { parentTasks: "complete", legacyUnmatched: [] };
+  const source = join(desk, "report.json");
+  const stub = join(desk, "harnexus-crew");
+
+  await writeFile(source, JSON.stringify(report));
+  await writeFile(
+    stub,
+    `#!${process.execPath}\nconst fs = require('node:fs');\nif (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(['reports', '--parent', 'parent', '--generation', 'stopped'])) process.exit(1);\nprocess.stdout.write(fs.readFileSync(${JSON.stringify(source)}));\n`,
+  );
+  await chmod(stub, 0o700);
+  const server = spawn(
+    "../target/debug/harnexus-desk",
+    ["report", "--desk", desk, "--parent", "parent", "--generation", "stopped"],
+    { env: { ...process.env, PATH: `${desk}:${process.env.PATH}` } },
+  );
+  const closed = once(server, "close");
+  try {
+    const url = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      closed.then(([code]) => {
+        throw new Error(`server exited ${code}`);
+      }),
+    ]);
+
+    await page.goto(url);
+
+    await expect(page.getByRole("button", { name: "Issueの作業の詳細を開く" })).toBeVisible();
+
+    await page.getByRole("button", { name: "手動の調査の詳細を開く" }).click();
+
+    await expect(page.locator("#detail")).toContainText("停止前の報告");
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) server.kill();
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});
 
 test("manual report shows questions and multiple PRs without sending", async ({ page }) => {
   const desk = await mkdtemp(join(tmpdir(), "desk-common-"));
