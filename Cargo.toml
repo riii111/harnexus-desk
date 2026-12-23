@@ -1,3 +1,7 @@
+[workspace]
+members = ["server/tools"]
+default-members = [".", "server/tools"]
+
 [package]
 name = "harnexus-desk"
 version = "0.1.0"
@@ -26,11 +30,11 @@ uuid = { version = "1", features = ["v4"] }
 lto = true
 codegen-units = 1
 
-[lints.rust]
+[workspace.lints.rust]
 redundant_imports = "deny"
 unreachable_pub = "deny"
 
-[lints.clippy]
+[workspace.lints.clippy]
 # Groups
 all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
@@ -51,11 +55,5 @@ print_stdout = "deny"
 print_stderr = "deny"
 allow_attributes_without_reason = "deny"
 
-[dev-dependencies]
-proc-macro2 = { version = "1", features = ["span-locations"] }
-syn = { version = "3", features = ["full", "visit"] }
-
-[[example]]
-name = "spacing"
-path = "server/tools/spacing.rs"
-test = true
+[lints]
+workspace = true

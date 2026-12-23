@@ -26,7 +26,8 @@ def install(repo, root, bin_dir):
         source = stage / "source"
         files = git(
             "ls-tree", "-rz", "--name-only", revision, "--",
-            "server/src", "server/static", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
+            "server/src", "server/static", "server/tools",
+            "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
         )
         for name in files.decode().split("\0"):
             if name:
