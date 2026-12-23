@@ -63,6 +63,15 @@ enum Operation {
         turn: String,
     },
     QuestionList,
+    ConsultationResolve {
+        id: String,
+    },
+    QuestionResolve {
+        key: String,
+        worker: String,
+        turn: String,
+        id: String,
+    },
     QuestionClaim {
         key: String,
         worker: String,
@@ -208,6 +217,18 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
             }
             print_json(&json!(list))?;
         }
+        Operation::ConsultationResolve { id } => {
+            resolve_consultation(&path, &id)?;
+        }
+        Operation::QuestionResolve {
+            key,
+            worker,
+            turn,
+            id,
+        } => {
+            item(&report, &key)?;
+            resolve_question(&path, &key, &worker, &turn, &id)?;
+        }
         Operation::WorkerInfo { key } => {
             item(&report, &key)?;
             let (entry, path) = observe::ledger(&args.desk, &key)?;
@@ -268,6 +289,42 @@ pub(crate) fn morning(args: &[String]) -> Result<()> {
         operation => reconcile(operation, &report, &path)?,
     }
     Ok(())
+}
+
+fn resolution_evidence() -> Result<String> {
+    let evidence = input()?;
+    let evidence = evidence.trim();
+    if evidence.is_empty() || evidence.chars().count() > 4000 {
+        bail!("解決の根拠を入力してください");
+    }
+    Ok(evidence.to_owned())
+}
+
+fn resolve_consultation(path: &Path, id: &str) -> Result<()> {
+    let evidence = resolution_evidence()?;
+    let db = store::connect(path)?;
+    let changed = db.execute(
+        "INSERT INTO consultation_resolutions(id,evidence) SELECT id,? FROM consultations WHERE id=? AND decision IS NOT NULL AND state IN ('unread','read') ON CONFLICT(id) DO NOTHING",
+        [evidence.as_str(), id],
+    )?;
+    if changed == 0 {
+        bail!("未解決の相談を確認できません");
+    }
+    print_json(&json!({"state":"resolved"}))
+}
+
+fn resolve_question(path: &Path, key: &str, worker: &str, turn: &str, id: &str) -> Result<()> {
+    let evidence = resolution_evidence()?;
+    let db = store::connect(path)?;
+    let answer = json!({"body":evidence,"hold":false,"source":"external"}).to_string();
+    let changed = db.execute(
+        "UPDATE questions SET state='completed',answer=?,draft='{}' WHERE item=? AND worker=? AND turn=? AND id=? AND state IN ('open','claimed') AND pending IS NULL",
+        rusqlite::params![answer, key, worker, turn, id],
+    )?;
+    if changed == 0 {
+        bail!("未解決の確認事項を照合できません");
+    }
+    print_json(&json!({"state":"completed"}))
 }
 
 fn handle_question(

@@ -45,12 +45,9 @@ test("a verified result needs evidence about questions and the current worker", 
   assert.equal(row(done, {}, { error: "取得失敗" }).column, "stopped");
   assert.equal(row({ ...done, workerError: "取得失敗" }).column, "stopped");
   assert.equal(row({ ...done, worker: { ...worker, status: "active" } }).column, "work");
-  assert.equal(row({ ...done, question: "確認", questionKind: "action" }).priority[0], "操作依頼");
-  assert.equal(
-    row({ ...done, question: "確認", questionKind: "decision" }).priority[0],
-    "判断待ち",
-  );
-  assert.equal(row({ ...done, unassignedAction: "確認" }).column, "self");
+  assert.equal(row({ ...done, question: "確認", questionKind: "action" }).column, "work");
+  assert.equal(row({ ...done, question: "確認", questionKind: "decision" }).column, "work");
+  assert.equal(row({ ...done, unassignedAction: "確認" }).column, "work");
 });
 
 test("unread answers are independent from unresolved questions, including prior workers", () => {
@@ -66,7 +63,30 @@ test("unread answers are independent from unresolved questions, including prior 
 
   const open = { ...state, questions: [{ ...question, state: "open" }] };
 
-  assert.equal(row({ ...obs, worker: { ...worker, turnId: "new" } }, open).column, "self");
+  assert.equal(row({ ...obs, worker: { ...worker, turnId: "new" } }, open).column, "work");
+  assert.equal(
+    row(obs, {
+      ...open,
+      questions: [{ ...question, state: "open", data: { ...question.data, recipient: "person" } }],
+    }).column,
+    "self",
+  );
+  assert.equal(
+    row(obs, { consultations: [{ ...reply, resolution: "別経路で回答済み" }] }).column,
+    "done",
+  );
+
+  const mixed = row(obs, {
+    consultations: [{ ...reply, resolution: "別経路で回答済み" }],
+    questions: [
+      { ...question, id: "other", state: "open", data: { ...question.data, recipient: "person" } },
+    ],
+  });
+
+  assert.equal(mixed.column, "self");
+  assert.equal(mixed.unread, true);
+  assert.equal(mixed.summary, "基点？");
+  assert.equal(row({ ...obs, completion: "stopped" }, open).column, "stopped");
 
   const moved = row({ ...obs, worker: { ...worker, thread: "other" }, question: null }, open);
 

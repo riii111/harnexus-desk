@@ -57,6 +57,7 @@ export function describe(state: Report, item: Item) {
   const openDecisions = requests.filter(
     (r) =>
       r.decision &&
+      !r.resolution &&
       r.state !== "closed" &&
       (!confirmedWorker || r.worker === confirmedWorker) &&
       !questionRows.some((q) => q.id === "legacy" && q.worker === r.worker && q.turn === r.turn),
@@ -83,9 +84,10 @@ export function describe(state: Report, item: Item) {
     );
   })();
   const waiting =
-    openQuestions.length > 0 ||
-    (!questionRows.length && reportQuestion) ||
-    openDecisions.length > 0;
+    openQuestions.some((q) => q.data.recipient === "person") || openDecisions.length > 0;
+  const coordinatorWaiting =
+    openQuestions.some((q) => q.data.recipient !== "person") ||
+    (!questionRows.length && reportQuestion);
   const active = ["active", "inProgress"].includes(item.observation?.worker?.status ?? "");
   const questionKnown =
     Object.hasOwn(item.observation || {}, "question") ||
@@ -194,11 +196,12 @@ export function describe(state: Report, item: Item) {
       p = obs.pr;
     if (!obs.reviewError && obs.review?.status === "failed") return "stopped";
     if (!obs.workerError && active) return "work";
+    if (obs.completion === "stopped") return "stopped";
+    if (coordinatorWaiting) return "work";
     if (!item.error && !obs.reviewError && obs.review?.status === "waiting") return "work";
     if (done) return "done";
     if (!item.error && questionRows.some((q) => q.state === "claimed")) return "work";
     if (!item.error && obs.draftPhase === "ci_pending") return "ci";
-    if (obs.completion === "stopped") return "stopped";
     if (["sent", "claimed"].includes(obs.handoff?.state ?? "")) return "work";
     if (item.error || obs.reviewError || !questionKnown) return "stopped";
     if (

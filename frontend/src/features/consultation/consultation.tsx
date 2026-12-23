@@ -229,6 +229,7 @@ function Sent({
         <small className="warning">現在の対象版とは異なります</small>
       )}
       <small>{names[r.state] || r.state}</small>
+      {r.resolution && <p>解決の根拠: {r.resolution}</p>}
       {r.answer && (
         <div className="answer">
           <b>担当</b>
