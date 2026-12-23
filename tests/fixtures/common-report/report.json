@@ -19,6 +19,5 @@
         {"url": "https://github.com/example/two/pull/2", "title": "子PR", "dependsOn": ["https://github.com/example/one/pull/1"], "snapshot": {"state": "OPEN"}}
       ]
     }
-  ],
-  "legacyMappings": []
+  ]
 }

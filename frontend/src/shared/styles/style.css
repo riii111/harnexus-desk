@@ -80,8 +80,7 @@ h3 svg {
   background: var(--panel);
 }
 .ghost:hover,
-.outline-btn:hover,
-.choice:hover {
+.outline-btn:hover {
   background: var(--soft);
 }
 header,
@@ -111,8 +110,7 @@ h1 {
 small,
 .muted,
 .meta,
-.ghost,
-.footnote {
+.ghost {
   color: var(--muted);
 }
 small {
@@ -328,36 +326,6 @@ footer b {
   color: var(--accent);
   font-size: 17px;
 }
-progress {
-  accent-color: var(--accent);
-  width: 125px;
-  height: 7px;
-}
-.sheet {
-  position: fixed;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  width: 465px;
-  padding: 24px 28px;
-  background: var(--panel);
-  box-shadow: -5px 0 30px #11142b1c;
-  z-index: 11;
-  overflow: auto;
-  border-left: 1px solid var(--line);
-}
-.sheet h2 {
-  background: none;
-  position: static;
-  font-size: 21px;
-  display: block;
-  padding: 15px 0;
-}
-.sheet section {
-  margin-top: 22px;
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
-}
 h3 {
   display: flex;
   gap: 9px;
@@ -372,50 +340,6 @@ p {
   margin: 12px 0;
   line-height: 1.75;
   color: var(--muted);
-}
-.choice {
-  border-radius: 9px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 11px;
-  border: 1px solid var(--line);
-  margin: 8px 0;
-}
-.choice:has(:checked) {
-  border-color: var(--accent);
-  background: var(--soft);
-}
-input[type="radio"] {
-  accent-color: var(--accent);
-}
-.sheet .primary {
-  margin-top: 6px;
-  width: 100%;
-}
-textarea {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  margin: 12px 0 6px;
-  min-height: 72px;
-}
-.footnote {
-  font-size: 12px;
-}
-.receipt {
-  color: var(--green);
-}
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes slide {
-  from {
-    transform: translateX(100%);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   * {
@@ -524,19 +448,6 @@ textarea {
   background: var(--panel);
   border-left: 1px solid var(--line);
 }
-.copy-notice {
-  position: fixed;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 30;
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  color: var(--ink);
-  background: var(--panel);
-  box-shadow: 0 4px 16px #0003;
-}
 @media (max-width: 850px) {
   .app {
     min-width: 0;
@@ -548,15 +459,6 @@ textarea {
     width: min(360px, 80%);
   }
 }
-progress::-webkit-progress-bar {
-  background: var(--line);
-  border-radius: 12px;
-}
-progress::-webkit-progress-value {
-  background: var(--accent);
-  border-radius: 12px;
-}
-
 .map .graph-section {
   background: color-mix(in srgb, var(--panel) 12%, transparent);
   border-color: color-mix(in srgb, var(--muted) 32%, transparent);

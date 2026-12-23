@@ -1,23 +1,7 @@
-# 朝報のPC版プレビュー
+# 作業報告と予定画面
 
-3案件・12件の架空PRで、カンバンと関係図から判断や操作を試せます。
-更新するとPR #422が完了に移ります。
-回答と相談は画面内だけに反映され、再読み込みで初期状態に戻ります。
+このディレクトリで `npm ci --ignore-scripts` を実行します。
 
-このディレクトリで次のコマンドを実行します。
-
-```sh
-npm ci --ignore-scripts
-npm run check
-npm run preview
-```
-
-表示されたローカルURLを開きます。
-終了は Ctrl+C です。
-ビルド済みの dist/index.html は単体でも開けます。
-
-- 整形は npm run fmt、検査は npm run lint で実行します。
-- Chrome での操作テストはビルド後に BROWSER_CHANNEL=chrome npm test で実行します。
-
-朝報と夕方の予定画面は `npm run generate:live` で生成します。
-`npm run check` は生成結果との差分も検査します。
+- `npm run generate:live` で作業報告と夕方の予定画面を生成します。
+- `npm run check` で整形、静的解析、単体試験、配布用 HTML と生成結果の一致を確認します。
+- リポジトリのルートで `cargo build --locked` を実行してから、このディレクトリで `npm test` を実行するとブラウザーで操作を検証できます。

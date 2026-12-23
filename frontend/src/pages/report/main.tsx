@@ -2,7 +2,6 @@ import {
   Columns3,
   Workflow,
   Sunrise,
-  RotateCw,
   Search,
   GitPullRequest,
   GitPullRequestDraft,
@@ -21,7 +20,7 @@ import { itemPrUrls } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
 import { Button } from "../../shared/ui/button";
 import { DeskHeader, useTheme } from "../../shared/ui/desk-header";
-import { Detail, Modal } from "./detail";
+import { Detail } from "./detail";
 import { useLiveTheme } from "./use-live-theme";
 
 import "@xyflow/react/dist/style.css";
@@ -63,10 +62,7 @@ function App() {
       item.title,
       item.group,
       item.key,
-      item.observation?.pr?.url,
-      item.observation?.prUrl,
       ...itemPrUrls(item).flatMap((url) => [url, `PR #${url.split("/").pop()}`]),
-      `PR #${(item.observation?.pr?.url || item.observation?.prUrl || "").split("/").pop()}`,
       priority[0],
       summary,
       status,
@@ -76,13 +72,8 @@ function App() {
       .join(" ")
       .toLowerCase()
       .includes(term);
-  const eligible = snapshot.items.filter(
-    ({ item }) => !snapshot.state.excluded.includes(item.group),
-  );
-  const visible = eligible.filter(
-    (row) => !(snapshot.state.hideDone && row.column === "done") && matchesRow(row),
-  );
-  const graph = (snapshot.state.prGraph || []).filter((entry) => {
+  const visible = snapshot.items.filter(matchesRow);
+  const graph = snapshot.state.prGraph.filter((entry) => {
     const url = entry.url.toLowerCase();
     const matchesEntry = [
       entry.url,
@@ -100,7 +91,7 @@ function App() {
 
     return (
       matchesEntry ||
-      eligible.some(
+      snapshot.items.some(
         (row) =>
           itemPrUrls(row.item).some((value) => value.toLowerCase() === url) && matchesRow(row),
       )
@@ -124,31 +115,10 @@ function App() {
           }
         }}
       >
-        <DeskHeader
-          title={snapshot.state.readOnly ? "作業レポート" : "朝のレポート"}
-          icon={<Sunrise />}
-          theme={theme}
-        >
-          {snapshot.notice && (
-            <small role="status" className="copy-notice">
-              {snapshot.notice}
-            </small>
-          )}
+        <DeskHeader title="作業レポート" icon={<Sunrise />} theme={theme}>
           <small role="status">
-            {snapshot.state.refreshing
-              ? "更新中"
-              : snapshot.stamp
-                ? new Date(snapshot.stamp).toLocaleString()
-                : "未確認"}
+            {snapshot.stamp ? new Date(snapshot.stamp).toLocaleString() : "未確認"}
           </small>
-          <Button
-            variant="outline"
-            disabled={snapshot.state.refreshing || snapshot.state.readOnly}
-            onClick={snapshot.refresh}
-          >
-            <RotateCw />
-            更新
-          </Button>
         </DeskHeader>
         <main>
           <div className="toolbar flex items-center gap-3">
@@ -172,25 +142,7 @@ function App() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
-            <Button variant="outline" disabled={snapshot.state.readOnly} onClick={snapshot.scope}>
-              フィルター
-            </Button>
-            {snapshot.items.filter(
-              ({ item }) => !snapshot.state.excluded.includes(item.group) && item.error,
-            ).length > 0 && (
-              <Button variant="outline" onClick={snapshot.missing}>
-                未取得{" "}
-                {
-                  snapshot.items.filter(
-                    ({ item }) => !snapshot.state.excluded.includes(item.group) && item.error,
-                  ).length
-                }
-                件
-              </Button>
-            )}
-            {snapshot.items.some(
-              (row) => row.unread && !snapshot.state.excluded.includes(row.item.group),
-            ) && (
+            {snapshot.items.some((row) => row.unread) && (
               <Button variant="outline" onClick={snapshot.nextUnread}>
                 次の未読
               </Button>
@@ -202,14 +154,11 @@ function App() {
               {warning}
             </p>
           ))}
-          {!!snapshot.state.legacy?.rejected && (
-            <p role="alert">対応を確認できない旧記録は旧画面に残っています。</p>
-          )}
           {map ? (
             <PrGraph
               entries={graph}
-              allEntries={snapshot.state.prGraph || []}
-              items={eligible}
+              allEntries={snapshot.state.prGraph}
+              items={snapshot.items}
               allItems={snapshot.items}
               open={snapshot.open}
             />
@@ -233,12 +182,12 @@ function App() {
                           unread,
                           summary,
                           kinds,
-                          hasDraft,
+
                           conflict,
                           ciFailure,
                         }) => {
-                          const pr = item.observation?.pr?.url || item.observation?.prUrl;
-                          const pull = item.observation?.pr;
+                          const pr = item.pulls[0]?.url;
+                          const pull = item.pulls[0];
                           const status =
                             pull?.state === "MERGED"
                               ? "Merged"
@@ -282,7 +231,7 @@ function App() {
                               }}
                             >
                               <div className="meta flex items-center gap-1.5">
-                                {pr ? (
+                                {pr && (
                                   <a
                                     href={pr}
                                     target="_blank"
@@ -293,12 +242,9 @@ function App() {
                                     <Icon size={14} />
                                     PR #{pr.split("/").pop()} ↗
                                   </a>
-                                ) : (
-                                  item.observation?.prRequired && <span>PR未作成</span>
                                 )}
                                 <span className="project ml-auto">{item.group}</span>
                                 {unread && <span aria-label="未読">●</span>}
-                                {hasDraft && <span>下書きあり</span>}
                               </div>
                               <strong>{item.title}</strong>
                               <span className={`badge ${priority[1] ? "red" : colors[index]}`}>
@@ -318,7 +264,6 @@ function App() {
                                   {ciFailure.ciStale ? "前回確認: " : ""}CI失敗
                                 </small>
                               )}
-                              {item.error && <small> 更新できない情報あり</small>}
                             </motion.article>
                           );
                         },
@@ -339,15 +284,9 @@ function App() {
           <div className="ml-auto">
             {done} / {visible.length} 完了
           </div>
-          <Button disabled={snapshot.state.readOnly} onClick={snapshot.team}>
-            {snapshot.state.team?.some((row) => row.state === "unread")
-              ? "統括役から回答"
-              : "統括役に相談"}
-          </Button>
         </footer>
       </div>
       {current && <Detail key={current.item.key} desk={snapshot} row={current} />}
-      {snapshot.modal && <Modal desk={snapshot} />}
     </MotionConfig>
   );
 }

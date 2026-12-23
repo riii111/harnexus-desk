@@ -5,14 +5,10 @@ import os
 import sys
 from pathlib import Path
 
-SCRIPTS = {
-    "harnexus-desk-morning-report": "morning-report.py",
-    "harnexus-desk-dispatch-picker": "dispatch-picker.py",
-}
-
 
 def main():
-    script = SCRIPTS[Path(sys.argv[0]).name]
+    picker = Path(sys.argv[0]).name == "harnexus-desk-dispatch-picker"
+    script = "dispatch-picker.py" if picker else "harnexus-desk"
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     try:
         app = (data / "harnexus-desk" / "current").resolve(strict=True)
@@ -26,6 +22,8 @@ def main():
             file=sys.stderr,
         )
         return 1
+    if not picker:
+        os.execv(app / script, [str(app / script), *sys.argv[1:]])
     os.execv(sys.executable, [sys.executable, str(app / script), *sys.argv[1:]])
 
 

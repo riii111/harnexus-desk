@@ -56,30 +56,47 @@ pathlib.Path({str(home / 'built')!r}).write_bytes(page)
             subprocess.run(cmd, env=env, check=True)
             first = current.resolve(strict=True)
             self.assertEqual((home / "built").read_bytes(), original)
-            for name, mode in (("morning-report", "morning"), ("dispatch-picker", "picker")):
-                for launch in ([home / ".local/bin" / f"harnexus-desk-{name}"],
-                               [sys.executable, current / f"{name}.py"]):
-                    result = subprocess.check_output([*launch, "hello world", "--flag"], env=env)
-                    self.assertEqual(json.loads(result), [mode, "hello world", "--flag"])
+            commands = home / ".local/bin"
+            self.assertFalse((commands / "harnexus-desk-morning-report").exists())
+            self.assertFalse((current / "morning-report.py").exists())
+            result = subprocess.check_output([commands / "harnexus-desk", "report", "--help"], env=env)
+            self.assertEqual(json.loads(result), ["report", "--help"])
+            for launch in ([commands / "harnexus-desk-dispatch-picker"],
+                           [sys.executable, current / "dispatch-picker.py"]):
+                result = subprocess.check_output([*launch, "hello world", "--flag"], env=env)
+                self.assertEqual(json.loads(result), ["picker", "hello world", "--flag"])
 
-            picker.write_text("updated")
-            git("commit", "-am", "update")
-            subprocess.run(cmd, env=env, check=True)
-            second = current.resolve(strict=True)
-            self.assertNotEqual(first, second)
-            self.assertEqual((home / "built").read_bytes(), b"updated")
-            self.assertTrue((first / "harnexus-desk").is_file())
+            previous = commands / "harnexus-desk-morning-report"
+            launcher = (ROOT / "tests/fixtures/previous-launcher.txt").read_bytes()
+            previous.write_bytes(launcher)
+            previous.chmod(0o755)
             picker.write_text("broken")
             git("commit", "-am", "broken")
             failed = subprocess.run(cmd, env=env, capture_output=True)
             self.assertNotEqual(failed.returncode, 0)
-            self.assertEqual(current.resolve(strict=True), second)
+            self.assertEqual(current.resolve(strict=True), first)
+            self.assertEqual(previous.read_bytes(), launcher)
+
+            picker.write_text("updated")
+            git("commit", "-am", "update")
+            subprocess.run(cmd, env=env, check=True)
+            self.assertFalse(previous.exists())
+            self.assertNotEqual(first, current.resolve(strict=True))
+            self.assertEqual((home / "built").read_bytes(), b"updated")
+            self.assertTrue((first / "harnexus-desk").is_file())
+
+            previous.write_text("custom")
+            for mode in (0o755, 0o111):
+                previous.chmod(mode)
+                subprocess.run(cmd, env=env, check=True)
+                previous.chmod(0o755)
+                self.assertEqual(previous.read_text(), "custom")
 
     def test_launch_command_default_data_and_missing_install(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             env = dict(os.environ, HOME=tmp, XDG_DATA_HOME="")
-            launcher = home / "harnexus-desk-morning-report"
+            launcher = home / "harnexus-desk-dispatch-picker"
             shutil.copyfile(ROOT / "scripts/launcher.py", launcher)
             result = subprocess.run(
                 [sys.executable, str(launcher)], env=env, text=True, capture_output=True
@@ -88,6 +105,6 @@ pathlib.Path({str(home / 'built')!r}).write_bytes(page)
             self.assertIn("dotctl sync-agent-tools --force", result.stderr)
             app = home / ".local/share/harnexus-desk/current"
             app.mkdir(parents=True)
-            (app / "morning-report.py").write_text("raise SystemExit(23)")
+            (app / "dispatch-picker.py").write_text("raise SystemExit(23)")
             result = subprocess.run([sys.executable, str(launcher)], env=env)
             self.assertEqual(result.returncode, 23)
