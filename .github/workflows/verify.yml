@@ -15,6 +15,7 @@ jobs:
         with:
           node-version: 24
       - run: cargo fmt --check
+      - run: git ls-files -z '*.rs' | xargs -0 cargo run --locked --quiet --example spacing -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked

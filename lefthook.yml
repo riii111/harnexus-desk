@@ -2,7 +2,15 @@ pre-commit:
   commands:
     rust:
       glob: "*.rs"
-      run: cargo fmt --check
+      stage_fixed: true
+      run: |
+        set -e
+        cargo fmt --check
+        for patch in "$(git rev-parse --git-path info)"/lefthook-unstaged.*patch; do
+          test -s "$patch" || continue
+          exec cargo run --locked --quiet --example spacing -- --check {staged_files}
+        done
+        cargo run --locked --quiet --example spacing -- --fix {staged_files}
     frontend:
       root: frontend/
       glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,jsonc,css,html,md,yml,yaml}"

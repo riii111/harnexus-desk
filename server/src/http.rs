@@ -27,6 +27,7 @@ pub(crate) fn announce(url: &str) -> Result<()> {
     let mut output = io::stdout().lock();
     writeln!(output, "{url}")?;
     output.flush()?;
+
     Ok(())
 }
 
@@ -71,6 +72,7 @@ fn render(mut plan: Value) -> Result<String> {
     }
 
     items.sort_by_key(|item| item["rank"].as_u64());
+
     Ok(include_str!("../static/picker.html")
         .replace("/*PLAN*/", &plan.to_string().replace('<', r"\u003c")))
 }
@@ -87,6 +89,7 @@ pub(crate) fn secure(mut response: Response) -> Response {
         HeaderValue::from_static("nosniff"),
     );
     headers.insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"));
+
     response
 }
 
@@ -119,17 +122,21 @@ pub(crate) fn picker(path: &Path) -> Result<()> {
             async move {
                 if valid && let Some(page) = page.lock().ok().and_then(|mut page| page.take()) {
                     done.notify_one();
+
                     return secure(Html(page).into_response());
                 }
+
                 StatusCode::NOT_FOUND.into_response()
             }
         });
+
         announce(&url)?;
         let server = axum::serve(listener, router)
             .with_graceful_shutdown(async move { stop.notified().await });
         if let Ok(result) = tokio::time::timeout(Duration::from_secs(60), server).await {
             result?;
         }
+
         Ok(())
     })
 }
@@ -146,12 +153,14 @@ mod tests {
         first["rank"] = json!(1);
         first["key"] = json!("manual:first");
         let page = render(json!([item, first]))?;
+
         assert!(!page.contains("</script><script>alert(1)"));
         assert!(
             page.find("manual:first").expect("manual item")
                 < page.find("gh:a/b#1").expect("issue item")
         );
         assert!(render(json!([item, item])).is_err());
+
         for (field, invalid) in [
             ("key", json!("#1")),
             ("status", json!("不明")),
@@ -159,8 +168,10 @@ mod tests {
         ] {
             let mut row = item.clone();
             row[field] = invalid;
+
             assert!(render(json!([row])).is_err());
         }
+
         Ok(())
     }
 }

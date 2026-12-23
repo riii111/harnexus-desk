@@ -60,6 +60,7 @@ fn optional_fields(value: &Value, strings: &[&str], booleans: &[&str]) -> Result
             "invalid {field}"
         );
     }
+
     Ok(())
 }
 
@@ -157,6 +158,7 @@ fn validate_task(task: &Value) -> Result<()> {
             }
         }
     }
+
     Ok(())
 }
 
@@ -187,6 +189,7 @@ fn validate(report: &Value) -> Result<()> {
             .context("invalid pull requests")?
         {
             let url = text(pr, "url")?;
+
             optional_fields(pr, &["title", "error"], &["titleStale", "stale"])?;
             if let Some(snapshot) = pr.get("snapshot") {
                 ensure!(snapshot.is_object(), "invalid snapshot");
@@ -227,6 +230,7 @@ fn validate(report: &Value) -> Result<()> {
             }
         }
     }
+
     Ok(())
 }
 
@@ -234,6 +238,7 @@ fn canonical(value: &Value, output: &mut String) -> Result<()> {
     match value {
         Value::Object(object) => {
             let mut keys: Vec<_> = object.keys().collect();
+
             keys.sort_unstable();
             output.push('{');
             for (index, key) in keys.iter().enumerate() {
@@ -258,27 +263,33 @@ fn canonical(value: &Value, output: &mut String) -> Result<()> {
         }
         _ => output.push_str(&serde_json::to_string(value)?),
     }
+
     Ok(())
 }
 
 fn revision(task: &Value) -> Result<String> {
     let mut input = task.clone();
+
     input
         .as_object_mut()
         .context("invalid task")?
         .remove("revision");
     let mut text = String::new();
+
     canonical(&input, &mut text)?;
+
     Ok(format!("sha256:{:x}", Sha256::digest(text.as_bytes())))
 }
 
 fn parse(bytes: &[u8]) -> Result<Value> {
     ensure!(bytes.len() <= 10_000_000, "report too large");
     let mut value: Value = serde_json::from_slice(bytes)?;
+
     validate(&value)?;
     for task in value["tasks"].as_array_mut().context("invalid tasks")? {
         task["revision"] = json!(revision(task)?);
     }
+
     Ok(value)
 }
 
@@ -318,6 +329,7 @@ impl Source {
                 }) {
                     return cache.report.clone().context("Crew report unavailable");
                 }
+
                 let result: Result<Value> = async {
                     let mut command = tokio::process::Command::new("harnexus-crew");
                     command.args(["reports", "--parent", parent, "--generation", generation]);
@@ -345,11 +357,13 @@ impl Source {
                                 && task["identity"]["generation"] == *generation)),
                         "Crew report identity mismatch"
                     );
+
                     Ok(report)
                 }
                 .await;
                 cache.completed = Some(Instant::now());
                 cache.report = result.as_ref().ok().cloned();
+
                 result
             }
         }
@@ -368,6 +382,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
     if !http::exactly(req.headers(), header::HOST, &server.host) {
         return StatusCode::FORBIDDEN.into_response();
     }
+
     let Some(name) = req.uri().path().strip_prefix(&server.prefix) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -381,6 +396,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
         {
             return StatusCode::FORBIDDEN.into_response();
         }
+
         let Ok(bytes) = to_bytes(req.into_body(), 4096).await else {
             return StatusCode::BAD_REQUEST.into_response();
         };
@@ -403,6 +419,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
         if !current {
             return StatusCode::CONFLICT.into_response();
         }
+
         return match common_store::mark_read(&server.desk, target, revision) {
             Ok(()) => Json(json!({})).into_response(),
             Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
@@ -411,6 +428,7 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
     if req.method() != Method::GET {
         return StatusCode::FORBIDDEN.into_response();
     }
+
     match name.as_str() {
         "" => Html(include_str!("../static/report.html")).into_response(),
         "state" => match server.source.read(false).await {
@@ -452,6 +470,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             cache: Arc::default(),
         }
     };
+
     RUNTIME.block_on(source.read(false))?;
     RUNTIME.block_on(async {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
@@ -469,8 +488,10 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             .layer(axum::middleware::map_response(|response: Response| async {
                 http::secure(response)
             }));
+
         http::announce(&url)?;
         axum::serve(listener, router).await?;
+
         Ok(())
     })
 }
@@ -495,7 +516,9 @@ mod tests {
         report["tasks"][0]["completion"]["verified"] = json!(false);
         validate(&report)?;
         report["tasks"][0]["completion"]["verified"] = json!(true);
+
         assert!(validate(&report).is_err());
+
         Ok(())
     }
 
@@ -504,6 +527,7 @@ mod tests {
         let mut report: Value = serde_json::from_str(include_str!(
             "../../tests/fixtures/common-report/report.json"
         ))?;
+
         validate(&report)?;
         report["tasks"][0]["researchResult"] = Value::Null;
         report["tasks"][0]["completion"]["reason"] = Value::Null;
@@ -514,10 +538,14 @@ mod tests {
         report["tasks"][0]["completion"]["evidence"] = json!({"assessment":null});
         validate(&report)?;
         report["tasks"][0]["researchResult"]["evidence"] = json!([42]);
+
         assert!(validate(&report).is_err());
+
         report["tasks"][0]["researchResult"] = Value::Null;
         report["tasks"][0]["completion"]["evidence"] = json!("invalid");
+
         assert!(validate(&report).is_err());
+
         Ok(())
     }
 
@@ -526,16 +554,21 @@ mod tests {
         let mut report: Value = serde_json::from_str(include_str!(
             "../../tests/fixtures/common-report/report.json"
         ))?;
+
         validate(&report)?;
         report["tasks"][0]["updatedAt"] = json!("2026-01-02T00:00:00Z");
         validate(&report)?;
         report["tasks"][0]["updatedAt"] = json!("unknown");
+
         assert!(validate(&report).is_err());
+
         report["tasks"][0]
             .as_object_mut()
             .context("task")?
             .remove("updatedAt");
+
         assert!(validate(&report).is_err());
+
         Ok(())
     }
 }

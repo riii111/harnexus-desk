@@ -50,3 +50,12 @@ todo = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
 allow_attributes_without_reason = "deny"
+
+[dev-dependencies]
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "3", features = ["full", "visit"] }
+
+[[example]]
+name = "spacing"
+path = "server/tools/spacing.rs"
+test = true

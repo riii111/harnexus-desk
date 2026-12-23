@@ -8,6 +8,7 @@ use std::time::Duration;
 
 pub(crate) fn target_id(task: &Value) -> Option<String> {
     let id = &task["identity"];
+
     Some(
         json!([
             id["parentThreadId"].as_str()?,
@@ -20,6 +21,7 @@ pub(crate) fn target_id(task: &Value) -> Option<String> {
 
 fn connect(desk: &Path) -> Result<Connection> {
     let dir = desk.join("runs");
+
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -39,6 +41,7 @@ fn connect(desk: &Path) -> Result<Connection> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS common_seen (target TEXT PRIMARY KEY, revision TEXT NOT NULL);",
     )?;
+
     Ok(db)
 }
 
@@ -55,11 +58,13 @@ pub(crate) fn seen(desk: &Path, report: &Value) -> Result<Vec<Value>> {
             seen.push(json!({"target": target, "revision": revision}));
         }
     }
+
     Ok(seen)
 }
 
 pub(crate) fn mark_read(desk: &Path, target: &str, revision: &str) -> Result<()> {
     let db = connect(desk)?;
     db.execute("INSERT INTO common_seen VALUES (?,?) ON CONFLICT(target) DO UPDATE SET revision=excluded.revision", params![target, revision])?;
+
     Ok(())
 }
