@@ -20,11 +20,11 @@ use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::Notify, task::spawn_blocking};
 use uuid::Uuid;
 
-fn token() -> String {
+pub(crate) fn token() -> String {
     format!("/{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
-fn announce(url: &str) -> Result<()> {
+pub(crate) fn announce(url: &str) -> Result<()> {
     let mut output = io::stdout().lock();
     writeln!(output, "{url}")?;
     output.flush()?;
@@ -76,7 +76,7 @@ fn render(mut plan: Value) -> Result<String> {
         .replace("/*PLAN*/", &plan.to_string().replace('<', r"\u003c")))
 }
 
-fn secure(mut response: Response) -> Response {
+pub(crate) fn secure(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(
@@ -91,7 +91,7 @@ fn secure(mut response: Response) -> Response {
     response
 }
 
-fn exactly(headers: &HeaderMap, name: header::HeaderName, value: &str) -> bool {
+pub(crate) fn exactly(headers: &HeaderMap, name: header::HeaderName, value: &str) -> bool {
     headers
         .get_all(name)
         .iter()

@@ -1,4 +1,4 @@
-import type { Item, PrGraphEntry } from "../../shared/api/report";
+import { itemPrUrls, type Item, type PrGraphEntry } from "../../shared/api/report";
 import { graphPositions } from "../../shared/lib/graph-layout";
 
 const width = 232;
@@ -14,11 +14,13 @@ export function graphLayout(
 ) {
   const groups = new Map<string, string[]>();
   for (const { item } of items) {
-    const url = (item.observation?.pr?.url || item.observation?.prUrl || "").toLowerCase();
-    if (!url || !item.group) continue;
-    const names = groups.get(url) || [];
-    if (!names.includes(item.group)) names.push(item.group);
-    groups.set(url, names);
+    if (!item.group) continue;
+    for (const source of itemPrUrls(item)) {
+      const url = source.toLowerCase();
+      const names = groups.get(url) || [];
+      if (!names.includes(item.group)) names.push(item.group);
+      groups.set(url, names);
+    }
   }
   const connected = new Set([
     ...parents.flat(),

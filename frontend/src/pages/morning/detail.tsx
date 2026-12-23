@@ -120,7 +120,7 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
     <aside ref={ref} id="detail" aria-label="案件の詳細">
       <div className="tools">
         <button onClick={desk.close}>← 一覧に戻る</button>
-        {url && <External href={url}>PR #{url.split("/").pop()} ↗</External>}
+        {!item.common && url && <External href={url}>PR #{url.split("/").pop()} ↗</External>}
         {p?.state === "OPEN" && p.draft && <small>Draft</small>}
         {item.key.startsWith("gh:") && (
           <External href={"https://github.com/" + item.key.slice(3).replace("#", "/issues/")}>
@@ -129,9 +129,71 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
         )}
       </div>
       <h2>{item.title}</h2>
-      {questions.map((q) => (
-        <QuestionForm key={JSON.stringify(identity(q))} q={q} item={item} desk={desk} />
-      ))}
+      {desk.state.readOnly && row.unread && item.common && (
+        <button
+          onClick={() =>
+            desk.change("mark-read", { target: item.key, revision: item.common?.revision })
+          }
+        >
+          既読にする
+        </button>
+      )}
+      {item.common && (
+        <section>
+          <p>
+            親: {item.common.parentThreadId} · 世代: {item.common.generation} · タスク:{" "}
+            {item.common.taskId}
+          </p>
+          <p>
+            到達目標: {item.common.target} · 次の担当: {item.common.nextActor}
+          </p>
+          <p>照合結果: {item.common.verified ? "確認済み" : "未確認"}</p>
+          {item.checked && (
+            <p>
+              更新時刻:{" "}
+              <time dateTime={item.checked}>{new Date(item.checked).toLocaleString()}</time>
+            </p>
+          )}
+          {!item.checked && <p>更新時刻: 不明</p>}
+          {item.common.pullRequests.map((url) => (
+            <p key={url}>
+              <External href={url}>PR #{url.split("/").pop()} ↗</External>
+            </p>
+          ))}
+        </section>
+      )}
+      {desk.state.readOnly &&
+        desk.state.legacy?.records
+          .filter((record) => record.target === item.key)
+          .map((record) => (
+            <section
+              className="thread"
+              key={JSON.stringify([record.thread, record.source_table, record.source_key])}
+            >
+              <small>
+                旧記録: {record.thread} / {record.source_table} / {record.source_key}
+              </small>
+              <pre>{JSON.stringify(record.data, null, 2)}</pre>
+            </section>
+          ))}
+      {questions.map((q) =>
+        desk.state.readOnly ? (
+          <section className="question" key={JSON.stringify(identity(q))}>
+            <h3>{q.data.text}</h3>
+            <p>{q.data.recipient === "person" ? "本人宛て" : "統括役宛て"}</p>
+            {q.data.reason && <p>{q.data.reason}</p>}
+            {q.data.options?.map((option) => (
+              <p key={option.text}>
+                {option.text}
+                {option.recommended ? "（推奨）" : ""}
+                {option.reason ? `: ${option.reason}` : ""}
+              </p>
+            ))}
+          </section>
+        ) : (
+          <QuestionForm key={JSON.stringify(identity(q))} q={q} item={item} desk={desk} />
+        ),
+      )}
       {!!previous.length && (
         <details>
           <summary>以前の担当に残る確認事項</summary>
@@ -185,7 +247,7 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
           )}
           <Report row={row} desk={desk} />
         </div>
-        <Consultation row={row} desk={desk} />
+        {!desk.state.readOnly && <Consultation row={row} desk={desk} />}
       </div>
     </aside>
   );

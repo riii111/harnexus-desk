@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "identity": {"parentThreadId": "example-parent", "generation": "example-generation", "taskId": "research"},
+      "title": "依存関係の調査",
+      "group": "サンプル",
+      "goal": "移行方法を決める",
+      "progress": "選択肢を比較した",
+      "artifacts": ["調査メモ"],
+      "validation": ["架空の入力を確認"],
+      "blocker": "移行方法の選択待ち",
+      "nextActor": "person",
+      "updatedAt": null,
+      "completion": {"target": "research", "claimed": "比較済み", "verified": false},
+      "questions": [{"id": "method", "recipient": "person", "kind": "decision", "text": "どの方法を使う？", "options": [{"text": "方法A", "recommended": true}]}],
+      "pullRequests": [
+        {"url": "https://github.com/example/one/pull/1", "title": "親PR", "snapshot": {"state": "OPEN"}},
+        {"url": "https://github.com/example/two/pull/2", "title": "子PR", "dependsOn": ["https://github.com/example/one/pull/1"], "snapshot": {"state": "OPEN"}}
+      ]
+    }
+  ],
+  "legacyMappings": []
+}

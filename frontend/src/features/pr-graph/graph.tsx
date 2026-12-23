@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import type { PrGraphEntry, Item } from "../../shared/api/report";
+import { itemPrUrls, type PrGraphEntry, type Item } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
 import { graphLayout } from "./layout";
 import { prGraphView } from "./pr-graph";
@@ -264,10 +264,7 @@ function Graph({
   ];
   const chosen = selected && shown.has(selected) && byUrl.get(selected);
   const associated = chosen
-    ? items.filter(
-        ({ item }) =>
-          (item.observation?.pr?.url || item.observation?.prUrl || "").toLowerCase() === selected,
-      )
+    ? items.filter(({ item }) => itemPrUrls(item).some((url) => url.toLowerCase() === selected))
     : [];
   const parent = chosen ? byUrl.get(parents.get(chosen.url.toLowerCase()) || "") : undefined;
   const children = chosen

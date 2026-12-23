@@ -81,6 +81,17 @@ export type Item = {
   summary?: string;
   checked?: string;
   reportRecordedAt?: string;
+  common?: {
+    parentThreadId: string;
+    generation: string;
+    taskId: string;
+    revision: string;
+    target: string;
+    nextActor: string;
+    pullRequests: string[];
+    pulls: Pull[];
+    verified: boolean;
+  };
 };
 export type Choice = { choice?: string; other?: string };
 export type Option = { text: string; kind?: string; recommended?: boolean; reason?: string };
@@ -121,6 +132,19 @@ export type RequestRow = {
   base?: string;
 };
 export type Report = {
+  readOnly?: boolean;
+  legacy?: {
+    records: {
+      thread: string;
+      source_table: string;
+      source_key: string;
+      target: string;
+      kind: string;
+      data: Record<string, unknown>;
+    }[];
+    rejected: number;
+    seen: { target: string; revision: string }[];
+  };
   items: Item[];
   excluded: string[];
   hideDone?: boolean;
@@ -136,6 +160,13 @@ export type Report = {
     string | { question: string; worker: string | null; turn: string | null }
   >;
 };
+
+export function itemPrUrls(item: Item): string[] {
+  if (item.common) return item.common.pullRequests;
+  const url = item.observation?.pr?.url || item.observation?.prUrl;
+
+  return url ? [url] : [];
+}
 
 export function identity(q: Question) {
   return { item: q.item, worker: q.worker, turn: q.turn, questionId: q.id };
