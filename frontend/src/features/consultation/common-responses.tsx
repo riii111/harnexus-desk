@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import type { Item } from "../../shared/api/report";
-import { post, saveDraft } from "./common-response-drafts";
+import { latestDraft, post, rememberDraft, saveDraft } from "./common-response-drafts";
 import {
   useFailedResponseDrafts,
   useResponseClock,
@@ -62,7 +62,17 @@ function Form({
     (draft.read_revision !== revision ||
       JSON.stringify(draft.snapshot) !== JSON.stringify(snapshot));
   const old = draft?.body.option || draft?.body.text || "";
-  const [value, setValue] = useState(stale ? "" : old);
+  const inputFor = (text: string) => ({
+    target: item.key,
+    revision,
+    snapshot,
+    response: question
+      ? { kind: "answer", questionId: question.id, option: text }
+      : { kind: "consultation", text },
+  });
+  const [value, setValue] = useState(
+    () => latestDraft(inputFor(""), draft?.version ?? 0) ?? (stale ? "" : old),
+  );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -70,18 +80,12 @@ function Form({
   const sending = useRef(false);
   const changed = useRef(false);
   const latest = useRef(value);
-  const response = (text: string) =>
-    question
-      ? { kind: "answer", questionId: question.id, option: text }
-      : { kind: "consultation", text };
+  const response = (text: string) => inputFor(text).response;
   const save = (text: string) => {
     clearTimeout(timer.current);
     pending.current = undefined;
 
-    return saveDraft(
-      { target: item.key, revision, snapshot, response: response(text) },
-      draft?.version ?? 0,
-    ).then((saved) => {
+    return saveDraft(inputFor(text), draft?.version ?? 0).then((saved) => {
       if (saved && latest.current === text) changed.current = false;
       setError(
         saved ? "" : "下書きを現在の対象に保存できませんでした。旧下書きを確認してください。",
@@ -93,6 +97,7 @@ function Form({
   const edit = (text: string) => {
     changed.current = true;
     latest.current = text;
+    rememberDraft(inputFor(text));
     setValue(text);
     clearTimeout(timer.current);
     pending.current = () => void save(text);

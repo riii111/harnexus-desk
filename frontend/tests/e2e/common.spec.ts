@@ -390,6 +390,8 @@ test("in-flight drafts survive registration changes and detail reopening", async
   let draft: object | undefined;
   let version = 0;
   const archived: object[] = [];
+  const sent: string[] = [];
+  let failArchive = false;
   let heldText = "v1 pending";
   let release = () => {};
   let arrived = () => {};
@@ -453,6 +455,11 @@ test("in-flight drafts survive registration changes and detail reopening", async
         return;
       }
       if (action === "response-archive") {
+        if (failArchive) {
+          await route.fulfill({ status: 503, json: {} });
+
+          return;
+        }
         archived.push({
           id: `old-${archived.length}`,
           kind: "consultation",
@@ -462,6 +469,7 @@ test("in-flight drafts survive registration changes and detail reopening", async
           body: input.response,
         });
       }
+      if (action === "response-send") sent.push(input.response.text);
       const result =
         action === "response-context"
           ? { snapshot, local: { drafts: draft ? [draft] : [], operations, archived } }
@@ -510,6 +518,59 @@ test("in-flight drafts survive registration changes and detail reopening", async
     await card.click();
 
     await expect(page.getByLabel("統括役への追加相談")).toHaveValue("B");
+
+    heldText = "C";
+    arrival = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    await page.getByLabel("統括役への追加相談").fill("C");
+    await arrival;
+
+    await page.keyboard.press("Escape");
+    await card.click();
+
+    await expect(page.getByLabel("統括役への追加相談")).toHaveValue("C");
+
+    await page.getByRole("button", { name: "親へ送る" }).click();
+    release();
+
+    await expect.poll(() => sent).toEqual(["C"]);
+
+    heldText = "v2 memory only";
+    arrival = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    await page.getByLabel("統括役への追加相談").fill("v2 memory only");
+    await arrival;
+    snapshot = { ...snapshot, revision: "v3" };
+    failArchive = true;
+
+    await page.getByRole("button", { name: "照会" }).click();
+    release();
+
+    await expect(
+      page.getByText("保存できなかった旧版の下書き: 追加相談 · v2 memory only"),
+    ).toBeVisible();
+
+    await page.getByLabel("統括役への追加相談").fill("v3 saved");
+
+    await expect.poll(() => version).toBe(4);
+
+    await page.keyboard.press("Escape");
+    await card.click();
+
+    await expect(page.getByLabel("統括役への追加相談")).toHaveValue("v3 saved");
+    await expect(
+      page.getByText("保存できなかった旧版の下書き: 追加相談 · v2 memory only"),
+    ).toBeVisible();
   } finally {
     release();
     if (server.exitCode === null && server.signalCode === null) server.kill();

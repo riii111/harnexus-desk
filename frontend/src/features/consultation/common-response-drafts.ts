@@ -3,10 +3,34 @@ type Response = { kind: string; questionId?: string; option?: string; text?: str
 type Input = { target: string; revision: string; snapshot: Snapshot; response: Response };
 export type FailedDraft = Input & { id: string };
 type Queue = { version: number; signature: string; result?: boolean; promise: Promise<boolean> };
+type Edit = { input: Input; savedVersion?: number };
 
 const queues = new Map<string, Queue>();
 const failures = new Map<string, FailedDraft>();
+const edits = new Map<string, Edit>();
 const eventName = "desk-response-drafts";
+
+function slotOf(input: Input): string {
+  return JSON.stringify([input.target, input.response.kind, input.response.questionId || ""]);
+}
+
+export function rememberDraft(input: Input) {
+  edits.set(slotOf(input), { input });
+}
+
+export function latestDraft(input: Input, persistedVersion: number): string | undefined {
+  const edit = edits.get(slotOf(input));
+  if (
+    !edit ||
+    edit.input.revision !== input.revision ||
+    JSON.stringify(edit.input.snapshot) !== JSON.stringify(input.snapshot) ||
+    (edit.savedVersion !== undefined && persistedVersion > edit.savedVersion)
+  ) {
+    return undefined;
+  }
+
+  return edit.input.response.option ?? edit.input.response.text;
+}
 
 export async function post<T>(path: string, input: object): Promise<T> {
   const response = await fetch(path, {
@@ -30,7 +54,8 @@ export function subscribeDrafts(listener: () => void): () => void {
 }
 
 export function saveDraft(input: Input, initialVersion: number): Promise<boolean> {
-  const slot = JSON.stringify([input.target, input.response.kind, input.response.questionId || ""]);
+  const slot = slotOf(input);
+  const failureId = JSON.stringify([slot, input.revision, input.snapshot]);
   const signature = JSON.stringify(input);
   const previous = queues.get(slot);
   if (
@@ -54,16 +79,18 @@ export function saveDraft(input: Input, initialVersion: number): Promise<boolean
         expectedVersion: entry.version,
       });
       entry.version = result.version;
-      failures.delete(slot);
+      const edit = edits.get(slot);
+      if (edit && JSON.stringify(edit.input) === signature) edit.savedVersion = result.version;
+      failures.delete(failureId);
       entry.result = true;
 
       return true;
     } catch {
       try {
         await post("response-archive", input);
-        failures.delete(slot);
+        failures.delete(failureId);
       } catch {
-        failures.set(slot, { ...input, id: slot });
+        failures.set(failureId, { ...input, id: failureId });
       }
       entry.result = false;
       window.dispatchEvent(new Event(eventName));
