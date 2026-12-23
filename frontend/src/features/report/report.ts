@@ -1,10 +1,10 @@
 import type { Item, Pull, Report } from "../../shared/api/report.ts";
 
 export const columns: [string, string][] = [
-  ["self", "対応待ち"],
+  ["self", "待ち"],
   ["work", "対応中"],
   ["stopped", "停止"],
-  ["ci", "CI・マージ待ち"],
+  ["ci", "マージ待ち"],
   ["done", "完了"],
 ];
 
@@ -58,7 +58,7 @@ export function describe(state: Report, item: Item) {
       return [active || completion.verified ? "対応中" : "統括確認待ち", false];
     }
 
-    return [column === "ci" ? "CI・マージ待ち" : "完了", false];
+    return [column === "ci" ? "マージ待ち" : "完了", false];
   }
 
   const parts: string[] = [];
@@ -77,7 +77,7 @@ export function describe(state: Report, item: Item) {
   function summary() {
     if (personal.length) return personal[0].text;
     if (questions.length) return "統括役の振り分け待ち";
-    if (column === "self") return blocker || "本人の対応待ち";
+    if (column === "self") return blocker || "本人の操作が必要です";
     if (column === "ci") {
       return pendingPulls
         .map((p) => (pendingPulls.length > 1 ? `PR #${p.url.split("/").pop()}: ${p.ci}` : p.ci))

@@ -278,7 +278,7 @@ function App() {
         </main>
         <footer className="flex items-center gap-4">
           <span>
-            対応待ち <b>{visible.filter((row) => row.column === "self").length}</b> 件
+            待ち <b>{visible.filter((row) => row.column === "self").length}</b> 件
           </span>
           <span className="muted">全 {visible.length} 件</span>
           <div className="ml-auto">
