@@ -6,7 +6,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::Duration;
 
-pub(crate) fn target_id(task: &Value) -> Option<String> {
+pub(super) fn target_id(task: &Value) -> Option<String> {
     let id = &task["identity"];
 
     Some(
@@ -45,7 +45,7 @@ fn connect(desk: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-pub(crate) fn seen(desk: &Path, report: &Value) -> Result<Vec<Value>> {
+pub(super) fn seen(desk: &Path, report: &Value) -> Result<Vec<Value>> {
     let db = connect(desk)?;
     let mut query = db.prepare("SELECT revision FROM common_seen WHERE target=?")?;
     let mut seen = Vec::new();
@@ -62,7 +62,7 @@ pub(crate) fn seen(desk: &Path, report: &Value) -> Result<Vec<Value>> {
     Ok(seen)
 }
 
-pub(crate) fn mark_read(desk: &Path, target: &str, revision: &str) -> Result<()> {
+pub(super) fn mark_read(desk: &Path, target: &str, revision: &str) -> Result<()> {
     let db = connect(desk)?;
     db.execute("INSERT INTO common_seen VALUES (?,?) ON CONFLICT(target) DO UPDATE SET revision=excluded.revision", params![target, revision])?;
 
