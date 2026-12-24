@@ -27,6 +27,55 @@ def refresh_with_mark_read(url, target="missing", revision="old"):
 
 
 class CrewReportTest(unittest.TestCase):
+    def test_mark_read_ignores_check_observation_time_but_rejects_changed_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = json.loads((ROOT / "tests/fixtures/common-report/report.json").read_text())
+            task = fixture["tasks"][0]
+            task["identity"] = {"parentThreadId": "p", "generation": "g", "taskId": "t"}
+            task["coverage"] = {"questions": "reported"}
+            task["observations"] = [{"fixedChecks": {"data": {"status": "success"}}}]
+            task["completion"]["evidence"] = {"observation": {"fixedChecks": {"data": {"status": "success"}}}}
+            fixture["coverage"] = {"parentTasks": "complete"}
+            source = root / "source.json"
+            source.write_text(json.dumps(fixture))
+            counter = root / "counter"
+            stub = root / "harnexus-crew"
+            stub.write_text('''#!/usr/bin/env python3
+import json, os
+from pathlib import Path
+counter = Path(os.environ["COUNTER"])
+count = int(counter.read_text()) + 1 if counter.exists() else 1
+counter.write_text(str(count))
+report = json.loads(Path(os.environ["SOURCE"]).read_text())
+report["tasks"][0]["observations"][0]["fixedChecks"]["observedAt"] = f"2026-12-24T00:00:{count:02}Z"
+report["tasks"][0]["completion"]["evidence"]["observation"]["fixedChecks"]["observedAt"] = f"2026-12-24T00:00:{count:02}Z"
+print(json.dumps(report))
+''')
+            stub.chmod(0o700)
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "SOURCE": str(source), "COUNTER": str(counter)}
+            process = subprocess.Popen([str(BINARY), "report", "--parent", "p", "--generation", "g", "--desk", str(root)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+            try:
+                url = process.stdout.readline().strip()
+                self.assertTrue(url.startswith("http://127.0.0.1:"))
+                with urllib.request.urlopen(url + "state") as response:
+                    revision = json.load(response)["commonReport"]["tasks"][0]["revision"]
+                target = json.dumps(["p", "g", "t"], separators=(",", ":"))
+                self.assertEqual(refresh_with_mark_read(url, target, revision), 200)
+                self.assertEqual(refresh_with_mark_read(url, target, revision), 200)
+                with urllib.request.urlopen(url + "state") as response:
+                    state = json.load(response)
+                self.assertEqual(state["seen"], [{"target": target, "revision": revision}])
+                self.assertEqual(state["commonReport"]["tasks"][0]["revision"], revision)
+                task["observations"][0]["fixedChecks"]["data"]["status"] = "failure"
+                source.write_text(json.dumps(fixture))
+                self.assertEqual(refresh_with_mark_read(url, target, revision), 409)
+            finally:
+                process.terminate()
+                process.wait(timeout=5)
+                process.stdout.close()
+                process.stderr.close()
+
     def test_retired_options_do_not_fall_back_to_all_tasks(self):
         with tempfile.TemporaryDirectory() as tmp:
             for option in (["--selection", "old.json"], ["--enable-responses"]):

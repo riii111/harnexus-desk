@@ -76,6 +76,23 @@ fn canonical(value: &Value, output: &mut String) -> Result<()> {
     Ok(())
 }
 
+fn remove_check_times(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            for (key, child) in fields {
+                if key == "fixedChecks"
+                    && let Some(checks) = child.as_object_mut()
+                {
+                    checks.remove("observedAt");
+                }
+                remove_check_times(child);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(remove_check_times),
+        _ => {}
+    }
+}
+
 fn revision(task: &Value) -> Result<String> {
     let mut input = task.clone();
 
@@ -83,6 +100,7 @@ fn revision(task: &Value) -> Result<String> {
         .as_object_mut()
         .context("invalid task")?
         .remove("revision");
+    remove_check_times(&mut input);
     let mut text = String::new();
 
     canonical(&input, &mut text)?;
