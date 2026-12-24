@@ -239,9 +239,8 @@ test("keeps the displayed version through updates, failure and recovery", async 
     await expect(detail.locator("time")).toHaveAttribute("datetime", task.updatedAt);
     await expect(detail.getByText(/更新があります/)).toHaveCount(0);
 
-    await detail.getByRole("button", { name: "案件を既読にする" }).click();
-
-    await expect(detail.getByRole("button", { name: "案件を既読にする" })).toHaveCount(0);
+    await detail.getByRole("button", { name: "確認して次へ" }).click();
+    await page.getByLabel("PR一覧").getByRole("button", { name: /#145/ }).click();
 
     task.observations[0].fixedChecks.data.status = "failure";
 
@@ -251,7 +250,7 @@ test("keeps the displayed version through updates, failure and recovery", async 
 
     await detail.getByRole("button", { name: "変更を見る" }).click();
 
-    await expect(detail.getByRole("button", { name: "案件を既読にする" })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "確認して次へ" })).toBeEnabled();
 
     await page.getByLabel("検索").fill("最初の質問");
 
@@ -275,9 +274,7 @@ test("keeps the displayed version through updates, failure and recovery", async 
     await expect(detail).toContainText("最初の質問");
     await expect(detail.getByText(/更新があります/)).toHaveCount(1);
 
-    await detail.getByRole("button", { name: "案件を既読にする" }).click();
-
-    await expect(page.getByRole("alert").first()).toContainText("既読にできませんでした");
+    await expect(detail.getByRole("button", { name: "確認して次へ" })).toBeDisabled();
 
     await detail.getByRole("button", { name: "変更を見る" }).click();
 
@@ -338,7 +335,7 @@ test("compares the last confirmed PR version after two updates without reading i
 
     await expect(detail.getByText("前回の確認からの変化")).toHaveCount(0);
 
-    await detail.getByRole("button", { name: "確認済み", exact: true }).click();
+    await detail.getByRole("button", { name: "確認して次へ", exact: true }).click();
 
     await expect(
       list.locator(".review-row").filter({ hasText: "#145" }).getByLabel("未読"),
@@ -374,6 +371,11 @@ test("compares the last confirmed PR version after two updates without reading i
 
     await writeFile(input, JSON.stringify(report));
     await latestResponse;
+    const notice = detail.locator(".update-notice");
+
+    await expect(notice).toContainText("コミットを変更・CI成功");
+    await expect(notice).not.toContainText("aaaaaaa");
+    await expect(notice).not.toContainText("ccccccc");
 
     await detail.getByRole("button", { name: "変更を見る" }).click();
 
@@ -391,6 +393,63 @@ test("compares the last confirmed PR version after two updates without reading i
     await expect(
       list.locator(".review-row").filter({ hasText: "#146" }).getByLabel("未読"),
     ).toBeVisible();
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) server.kill();
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});
+
+test("shows question updates and draft indicators for a consultation without a PR", async ({
+  page,
+}) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-consultation-"));
+  const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
+  const task = report.tasks[0];
+  report.tasks = [task];
+  task.pullRequests = [];
+  task.questions = [{ id: "q", recipient: "person", kind: "decision", text: "旧質問" }];
+  const input = join(desk, "report.json");
+
+  await writeFile(input, JSON.stringify(report));
+  const server = spawn("../target/debug/harnexus-desk", [
+    "report",
+    "--desk",
+    desk,
+    "--input",
+    input,
+  ]);
+  const closed = once(server, "close");
+  try {
+    const address = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      closed.then(() => {
+        throw new Error("server exited");
+      }),
+    ]);
+
+    await page.goto(address);
+    await page.getByRole("button", { name: "レビュー", exact: true }).click();
+    await page.getByLabel("追加指摘").fill("確認事項");
+
+    await expect(page.getByLabel("PR一覧").getByText("下書き", { exact: true })).toBeVisible();
+
+    task.questions[0].text = "新質問";
+
+    await writeFile(input, JSON.stringify(report));
+
+    await expect(page.getByLabel("レビュー詳細").locator(".update-notice")).toContainText(
+      "質問を変更",
+    );
+
+    await page.getByRole("button", { name: "変更を見る" }).click();
+
+    await expect(page.getByLabel("レビュー詳細")).toContainText("新質問");
+
+    await page.getByRole("button", { name: "確認して次へ" }).click();
+
+    await expect(page.getByLabel("PR一覧").getByLabel("未読")).toHaveCount(0);
   } finally {
     if (server.exitCode === null && server.signalCode === null) server.kill();
     await closed;

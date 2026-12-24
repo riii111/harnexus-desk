@@ -72,11 +72,11 @@ test("persists drafts, isolates parents, and copies only the selected version", 
     await page.goto(address);
     await page.getByRole("button", { name: "レビュー", exact: true }).click();
 
-    await expect(page.getByRole("button", { name: "選択 を選ぶ" })).toBeDisabled();
+    await expect(page.getByRole("radio", { name: "選択" })).toBeDisabled();
 
     releaseDrafts();
 
-    await expect(page.getByRole("button", { name: "選択 を選ぶ" })).toBeEnabled();
+    await expect(page.getByRole("radio", { name: "選択" })).toBeEnabled();
 
     await page.unroute("**/drafts");
     let failOnce = true;
@@ -100,7 +100,7 @@ test("persists drafts, isolates parents, and copies only the selected version", 
 
     for (let index = 0; index < 4; index++) {
       await page.getByLabel(`回答: 質問 ${index}`).fill(`回答 ${index}`);
-      if (index < 3) await page.getByRole("button", { name: "追加して次へ" }).click();
+      if (index < 3) await page.getByRole("button", { name: "確認して次へ" }).click();
     }
 
     await expect
@@ -245,6 +245,140 @@ test("persists drafts, isolates parents, and copies only the selected version", 
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       "確認したコミット: new-head",
     );
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) server.kill();
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});
+
+test("keeps a choice and supplementary text across changes, reload, and copy", async ({
+  page,
+  context,
+}) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-choice-"));
+  const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
+  const task = report.tasks[0];
+  report.tasks = [task];
+  task.questions = [
+    {
+      id: "choice",
+      recipient: "person",
+      kind: "decision",
+      text: "方針",
+      reason: "背景",
+      options: [
+        { text: "第一案", reason: "理由一", recommended: true },
+        { text: "第二案", reason: "理由二" },
+      ],
+    },
+    { id: "free", recipient: "person", kind: "decision", text: "自由回答" },
+  ];
+  task.pullRequests = [
+    { url: "https://github.com/example/repo/pull/1", snapshot: { state: "OPEN", head: "old" } },
+  ];
+  const input = join(desk, "report.json");
+
+  await writeFile(input, JSON.stringify(report));
+  const server = spawn("../target/debug/harnexus-desk", [
+    "report",
+    "--desk",
+    desk,
+    "--input",
+    input,
+  ]);
+  const closed = once(server, "close");
+  try {
+    const address = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      closed.then(() => {
+        throw new Error("server exited");
+      }),
+    ]);
+
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+      origin: new URL(address).origin,
+    });
+    await page.goto(address);
+    await page.getByRole("button", { name: "レビュー", exact: true }).click();
+    const first = page.getByRole("radio", { name: /第一案/ });
+    const second = page.getByRole("radio", { name: /第二案/ });
+
+    await expect(first).not.toBeChecked();
+
+    await first.check();
+    await page.getByRole("button", { name: /下書き 1/ }).click();
+    await page.getByRole("button", { name: "1件まとめてコピー" }).click();
+
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("選択: 第一案");
+
+    await page.getByRole("button", { name: "確認に戻る" }).click();
+    await page.getByLabel("回答: 方針").fill("補足です");
+    await page.getByLabel("回答: 自由回答").fill("別の回答");
+    await second.check();
+
+    await expect(page.getByLabel("回答: 方針")).toHaveValue("補足です");
+    await expect
+      .poll(
+        async () =>
+          (await (await page.request.get(`${address}drafts`)).json()).drafts[0]?.selection,
+      )
+      .toBe("第二案");
+
+    await page.reload();
+    await page.getByRole("button", { name: "レビュー", exact: true }).click();
+
+    await expect(second).toBeChecked();
+    await expect(page.getByLabel("回答: 方針")).toHaveValue("補足です");
+
+    await page.getByLabel("回答: 方針").fill("");
+    await page.getByRole("button", { name: /下書き 2/ }).click();
+    await page.getByRole("button", { name: "2件まとめてコピー" }).click();
+
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("別の回答");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("選択: 第二案");
+
+    await page.getByRole("button", { name: "確認に戻る" }).click();
+    await page.getByLabel("回答: 方針").fill("補足です");
+    await page.getByRole("button", { name: /下書き 2/ }).click();
+    await page.getByRole("button", { name: "1件まとめてコピー" }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+
+    expect(copied).toContain("選択: 第二案");
+    expect(copied.match(/第二案/g)).toHaveLength(1);
+    expect(copied.match(/補足です/g)).toHaveLength(1);
+
+    await page.getByRole("button", { name: "確認に戻る" }).click();
+    task.questions[0].text = "新版の方針";
+    task.questions[0].options = [{ text: "新版の案", reason: "長い選択肢の理由".repeat(100) }];
+
+    await writeFile(input, JSON.stringify(report));
+    const notice = page.getByLabel("レビュー詳細").locator(".update-notice");
+
+    await expect(notice).toContainText("質問を変更");
+    await expect(notice).not.toContainText("長い選択肢の理由");
+    expect((await notice.boundingBox())?.height).toBeLessThan(80);
+
+    await page.getByRole("button", { name: "変更を見る" }).click();
+
+    await expect(page.getByText("旧版: 質問を変更")).toBeVisible();
+    await expect(page.getByText(/質問が変更されました:/)).toBeHidden();
+    await expect(page.getByRole("radio", { name: /新版の案/ })).toHaveCount(0);
+    await expect(second).toBeChecked();
+
+    await page.getByRole("button", { name: "旧版の下書きを削除して新版で回答" }).click();
+    await page.getByRole("radio", { name: /新版の案/ }).check();
+    task.questions[0].options = [];
+
+    await writeFile(input, JSON.stringify(report));
+    await page.getByRole("button", { name: "変更を見る" }).click();
+
+    await expect(page.getByRole("radio", { name: /新版の案/ })).toBeChecked();
   } finally {
     if (server.exitCode === null && server.signalCode === null) server.kill();
     await closed;

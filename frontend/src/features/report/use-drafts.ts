@@ -12,16 +12,17 @@ export type Draft = {
   head: string;
   question: CommonQuestion | null;
   text: string;
+  selection?: string;
   location: string;
   copiedAt: string | null;
 };
 
-function questionText(question: CommonQuestion) {
+function questionText(question: CommonQuestion, includeOptions = true) {
   return [
     question.text,
     `宛先: ${question.recipient} / 種別: ${question.kind}`,
     question.reason && `理由: ${question.reason}`,
-    ...(question.options || []).map(
+    ...(includeOptions ? question.options || [] : []).map(
       (option) =>
         `選択肢: ${option.text}${option.recommended ? "（推奨）" : ""}${option.reason ? ` — ${option.reason}` : ""}`,
     ),
@@ -93,9 +94,11 @@ export function draftText(draft: Draft, items: Item[]): string {
     `タスク: ${draft.task}`,
     draft.url && `PR: ${draft.url}`,
     draft.url && `確認したコミット: ${draft.head || "不明"}`,
-    draft.question && `質問 (${draft.question.id}): ${questionText(draft.question)}`,
+    draft.question &&
+      `質問 (${draft.question.id}): ${questionText(draft.question, !draft.selection)}`,
     draft.location && `場所: ${draft.location}`,
     ...changes.map((change) => `旧版: ${change}`),
+    draft.selection && `選択: ${draft.selection}`,
     draft.text,
   ]
     .filter(Boolean)
@@ -152,7 +155,7 @@ export function useDrafts(onCopied: () => void) {
   }
 
   function save(draft: Draft, keepEmpty = false) {
-    if (!draft.text.trim() && !draft.location.trim()) {
+    if (!draft.text.trim() && !draft.location.trim() && !draft.selection) {
       if (keepEmpty) {
         replace([
           ...current.current.filter((entry) => entry.id !== draft.id),

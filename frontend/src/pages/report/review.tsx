@@ -1,4 +1,6 @@
-import type { ReviewEntry } from "../../features/report/review";
+import { summarizeChanges } from "../../features/report/change-summary";
+import { coverageMissing } from "../../features/report/common-report";
+import { isReviewUnread, type ReviewEntry } from "../../features/report/review";
 import {
   changes,
   compareUrl,
@@ -9,7 +11,7 @@ import { useDisplayedVersion } from "../../features/report/use-displayed-version
 import type { Drafts } from "../../features/report/use-drafts";
 import type { Desk } from "../../features/report/use-report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
-import { Question, TaskEvidence } from "./detail";
+import { TaskEvidence } from "./detail";
 import { DraftEditor, DraftList } from "./drafts";
 import { External } from "./text";
 
@@ -64,6 +66,50 @@ export function Review({
     baselines.baselines.find((entry) => entry.id === value.id),
   );
   const diff = current?.url ? compareUrl(current.url, previous[0]?.head, versions[0]?.head) : "";
+  const updates =
+    current?.url && latest?.url
+      ? snapshots(
+          latest.rows.map((row) => row.item),
+          latest.url,
+        ).flatMap((value) => {
+          const before = versions.find((version) => version.id === value.id);
+
+          return changes(before, value);
+        })
+      : current && latest
+        ? current.rows.flatMap((row) => {
+            const next = latest.rows.find((value) => value.item.key === row.item.key);
+            if (
+              !next ||
+              coverageMissing(row.item.coverage?.questions) ||
+              coverageMissing(next.item.coverage?.questions) ||
+              JSON.stringify(row.item.questions) === JSON.stringify(next.item.questions)
+            ) {
+              return [];
+            }
+            const describeQuestions = (questions: typeof row.item.questions) =>
+              questions
+                .map((q) =>
+                  [
+                    q.text,
+                    q.recipient === "person" ? "本人宛て" : "統括役宛て",
+                    q.kind,
+                    q.reason,
+                    ...(q.options || []).map(
+                      (option) =>
+                        `${option.text}${option.recommended ? "（推奨）" : ""}${option.reason ? `: ${option.reason}` : ""}`,
+                    ),
+                  ]
+                    .filter(Boolean)
+                    .join(" / "),
+                )
+                .join("、") || "質問なし";
+
+            return [
+              `質問: ${describeQuestions(row.item.questions)} → ${describeQuestions(next.item.questions)}`,
+            ];
+          })
+        : [];
   const index = navigable.findIndex((entry) => entry.key === current?.key);
 
   function select(entry: ReviewEntry) {
@@ -129,22 +175,23 @@ export function Review({
               <span>
                 <strong>{entry.title}</strong>
                 <small>{entry.summary}</small>
+                {entry.rows.some((row) =>
+                  drafts.drafts.some(
+                    (draft) =>
+                      draft.task === row.item.identity.taskId &&
+                      draft.parent === row.item.identity.parentThreadId &&
+                      draft.generation === row.item.identity.generation &&
+                      (draft.text.trim() || draft.selection) &&
+                      (draft.question ||
+                        draft.url.toLowerCase() === (entry.url || "").toLowerCase()),
+                  ),
+                ) && <span className="draft-indicator">下書き</span>}
               </span>
               <span className={`badge review-badge ${entry.section}`}>
                 {entry.section === "unknown" ? "PR未確認" : entry.label}
               </span>
-              {(entry.url
-                ? snapshots(
-                    entry.rows.map((row) => row.item),
-                    entry.url,
-                  ).some((version) => {
-                    const baseline = baselines.baselines.find((value) => value.id === version.id);
 
-                    return baseline
-                      ? changes(baseline, version).length > 0
-                      : entry.rows.some((row) => row.unread);
-                  })
-                : entry.rows.some((row) => row.unread)) && (
+              {isReviewUnread(entry, baselines.baselines) && (
                 <span className="review-unread" aria-label="未読">
                   ●
                 </span>
@@ -182,7 +229,8 @@ export function Review({
             <>
               {displayed.changed && (
                 <p className="update-notice">
-                  {current.url ? `#${current.url.split("/").pop()} に` : ""}更新があります　
+                  {current.url ? `#${current.url.split("/").pop()} に` : ""}更新があります
+                  {updates.length ? `: ${summarizeChanges(updates)}　` : "　"}
                   <button onClick={displayed.showLatest} disabled={!latest}>
                     変更を見る
                   </button>
@@ -207,6 +255,20 @@ export function Review({
               </div>
               <div className="review-body">
                 {baselines.error && <p role="alert">{baselines.error}</p>}
+                {current.dependents.length > 0 && (
+                  <section>
+                    <h3>このPRを待つ後続</h3>
+                    <ul>
+                      {current.dependents.map((pr) => (
+                        <li key={pr.url}>
+                          <External href={pr.url}>
+                            #{pr.url.split("/").pop()} {pr.title || pr.branches?.title}
+                          </External>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 {current.rows.map((row) => {
                   const primary =
                     !current.url || row.item.pullRequests[0]?.url.toLowerCase() === current.key;
@@ -217,7 +279,6 @@ export function Review({
                       {primary
                         ? row.item.questions.map((question) => (
                             <div key={question.id}>
-                              <Question question={question} />
                               <DraftEditor
                                 drafts={drafts}
                                 item={row.item}
@@ -242,22 +303,6 @@ export function Review({
                             </p>
                           )}
                       {row.summary && !row.item.questions.length && <p>{row.summary}</p>}
-                      {row.unread && (
-                        <button
-                          className="review-link"
-                          disabled={!baselines.ready}
-                          onClick={async () => {
-                            const values = baselines.merge(
-                              row.item.pullRequests.flatMap((pull) =>
-                                snapshots([row.item], pull.url),
-                              ),
-                            );
-                            if (await desk.markRead(row.item, values)) baselines.apply(values);
-                          }}
-                        >
-                          案件を既読にする
-                        </button>
-                      )}
                     </section>
                   );
                 })}
@@ -265,12 +310,12 @@ export function Review({
                   const updates = changes(previous[i], version);
 
                   return updates.length ? (
-                    <section key={version.id}>
-                      <h3>前回の確認からの変化</h3>
+                    <details key={version.id}>
+                      <summary>前回の確認からの変化: {summarizeChanges(updates)}</summary>
                       {updates.map((change) => (
                         <p key={change}>{change}</p>
                       ))}
-                    </section>
+                    </details>
                   ) : null;
                 })}
                 {versions.map((version) => (
@@ -285,20 +330,6 @@ export function Review({
                       )}
                   </details>
                 ))}
-                {current.dependents.length > 0 && (
-                  <section>
-                    <h3>このPRを待つ後続</h3>
-                    <ul>
-                      {current.dependents.map((pr) => (
-                        <li key={pr.url}>
-                          <External href={pr.url}>
-                            #{pr.url.split("/").pop()} {pr.title || pr.branches?.title}
-                          </External>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
                 {current.url && (
                   <p>
                     <External href={diff}>
@@ -344,20 +375,20 @@ export function Review({
               <div className="review-actions">
                 <button onClick={() => move(1)}>保留して次へ</button>
                 <button
-                  disabled={!baselines.ready}
+                  className="review-primary"
+                  disabled={!baselines.ready || displayed.changed}
                   onClick={async () => {
-                    await baselines.save(versions);
+                    if (current.url) {
+                      if (await baselines.save(versions)) move(1);
+                    } else {
+                      const results = await Promise.all(
+                        current.rows.map((row) => desk.markRead(row.item)),
+                      );
+                      if (results.every(Boolean)) move(1);
+                    }
                   }}
                 >
-                  確認済み
-                </button>
-                <button
-                  disabled={!baselines.ready}
-                  onClick={async () => {
-                    if (await baselines.save(versions)) move(1);
-                  }}
-                >
-                  追加して次へ
+                  確認して次へ
                 </button>
                 <small>J / K: 前後　D: 差分　C: 指摘　/: 検索</small>
               </div>
