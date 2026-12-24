@@ -188,3 +188,26 @@
     min-height: 300px;
   }
 }
+.review-app {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.review-badge.attention {
+  color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 14%, var(--panel));
+}
+.review-badge.candidate,
+.review-badge.done {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, var(--panel));
+}
+.review-badge.work {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 14%, var(--panel));
+}
+.review-badge.unknown {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 14%, var(--panel));
+}
+.review-unread {
+  color: var(--accent);
+}

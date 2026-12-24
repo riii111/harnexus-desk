@@ -8,7 +8,7 @@ import { expect, test } from "@playwright/test";
 
 test("review prioritizes dependent questions and navigates only the search results", async ({
   page,
-}) => {
+}, testInfo) => {
   const desk = await mkdtemp(join(tmpdir(), "desk-review-"));
   const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
   const original = report.tasks[0];
@@ -77,6 +77,16 @@ test("review prioritizes dependent questions and navigates only the search resul
     await expect(detail).toContainText("#146");
     await expect(list.getByText("進行中　3")).toBeVisible();
     await expect(list.getByText("完了　4")).toBeVisible();
+    await expect(detail).toContainText("1 / 3");
+    await expect(page.locator("footer")).toHaveCount(0);
+    await expect(list.locator(".review-row").first().locator(".review-badge")).toHaveClass(
+      /attention/,
+    );
+    await expect(list.locator(".review-row").first().getByLabel("未読")).toHaveClass(
+      /review-unread/,
+    );
+
+    await page.screenshot({ path: testInfo.outputPath("review.png") });
 
     await page.keyboard.press("j");
 
@@ -85,6 +95,10 @@ test("review prioritizes dependent questions and navigates only the search resul
     await page.getByRole("button", { name: "次の未読" }).click();
 
     await expect(detail).toContainText("質問 144");
+
+    await page.keyboard.press("j");
+
+    await expect(detail).toContainText("質問 142");
 
     await page.getByRole("button", { name: /確認待ちのPR/ }).click();
 

@@ -105,6 +105,24 @@ export function reviewEntries(rows: Row[], graph: PrGraphEntry[]): ReviewEntry[]
     else if (perPr.some((row) => row.column === "self")) entry.section = "attention";
     else if (perPr.some((row) => row.column === "merge")) entry.section = "candidate";
     else entry.section = "work";
+    if (!personal) {
+      const classified = perPr.find(
+        (row) =>
+          row.column ===
+          (entry.section === "attention"
+            ? "self"
+            : entry.section === "candidate"
+              ? "merge"
+              : "work"),
+      );
+      entry.label =
+        entry.section === "done"
+          ? "マージ済み"
+          : entry.section === "unknown"
+            ? "PR未確認"
+            : classified?.priority[0] || entry.label;
+      entry.summary = classified?.summary || entry.summary;
+    }
   }
 
   return [...entries.values()].sort((a, b) => {

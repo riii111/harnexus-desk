@@ -105,3 +105,23 @@ test("ignores completed dependents and keeps shared questions on their primary P
   assert.equal(entries.find((entry) => entry.url === url(2))?.dependents.length, 0);
   assert.equal(entries.find((entry) => entry.url === url(3))?.section, "work");
 });
+
+test("badges follow the reason a shared PR is in a section", () => {
+  const work = task("work", [{ url: url(1), snapshot: { state: "OPEN" } }]);
+  const action = task("action", [{ url: url(1), snapshot: { state: "OPEN" } }]);
+  action.nextActor = "person";
+  const done = task("done", [{ url: url(2), snapshot: { state: "MERGED" } }]);
+  for (const tasks of [
+    [work, action, done],
+    [action, work, done],
+  ]) {
+    const state = project({ version: 1, tasks });
+    const entries = reviewEntries(
+      state.items.map((item) => describe(state, item)),
+      state.prGraph,
+    );
+
+    assert.equal(entries.find((entry) => entry.url === url(1))?.label, "操作依頼");
+    assert.equal(entries.find((entry) => entry.url === url(2))?.label, "マージ済み");
+  }
+});

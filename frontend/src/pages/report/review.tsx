@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import type { ReviewEntry } from "../../features/report/review";
 import type { Desk } from "../../features/report/use-report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
@@ -19,6 +17,9 @@ export function Review({
   desk,
   entries,
   visible,
+  navigable,
+  showDone,
+  setShowDone,
   selected,
   setSelected,
   clearQuery,
@@ -26,12 +27,13 @@ export function Review({
   desk: Desk;
   entries: ReviewEntry[];
   visible: ReviewEntry[];
+  navigable: ReviewEntry[];
+  showDone: boolean;
+  setShowDone: (value: boolean) => void;
   selected: string | null;
   setSelected: (key: string | null) => void;
   clearQuery: () => void;
 }) {
-  const [showDone, setShowDone] = useState(false);
-  const navigable = visible.filter((entry) => entry.section !== "done" || showDone);
   const current = navigable.find((entry) => entry.key === selected) ?? navigable[0];
   const index = navigable.findIndex((entry) => entry.key === current?.key);
 
@@ -96,10 +98,14 @@ export function Review({
                 <strong>{entry.title}</strong>
                 <small>{entry.summary}</small>
               </span>
-              <span className="badge">
+              <span className={`badge review-badge ${entry.section}`}>
                 {entry.section === "unknown" ? "PR未確認" : entry.label}
               </span>
-              {entry.rows.some((row) => row.unread) && <span aria-label="未読">●</span>}
+              {entry.rows.some((row) => row.unread) && (
+                <span className="review-unread" aria-label="未読">
+                  ●
+                </span>
+              )}
             </button>
           ));
 

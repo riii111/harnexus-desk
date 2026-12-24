@@ -37,6 +37,7 @@ function App() {
   const theme = useTheme();
   const [view, setView] = useState<"board" | "review" | "map">("board");
   const [reviewSelected, setReviewSelected] = useState<string | null>(null);
+  const [showDone, setShowDone] = useState(false);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -101,8 +102,16 @@ function App() {
       ),
   );
 
+  const availableReview = reviewVisible.filter((entry) => entry.section !== "done" || showDone);
+  const activeReview =
+    availableReview.find((entry) => entry.key === reviewSelected) ?? availableReview[0];
+  const reviewNavigable =
+    activeReview?.section === "attention"
+      ? availableReview.filter((entry) => entry.section === "attention")
+      : availableReview;
+
   function nextReviewUnread() {
-    const candidates = reviewVisible.filter((entry) => entry.section !== "done");
+    const candidates = reviewNavigable;
     const currentIndex = Math.max(
       0,
       candidates.findIndex((entry) => entry.key === reviewSelected),
@@ -148,7 +157,7 @@ function App() {
     <MotionConfig reducedMotion="user">
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- 詳細側で Escape を処理するため、背景ではクリックだけを扱う。 */}
       <div
-        className="app"
+        className={`app ${view === "review" ? "review-app" : ""}`}
         data-theme={theme.name}
         onClick={(event) => {
           if (
@@ -208,7 +217,14 @@ function App() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
-            {snapshot.items.some((row) => row.unread) && (
+            {view === "review" && (
+              <Button variant="outline" onClick={() => setReviewSelected(null)}>
+                確認待ちのPR
+              </Button>
+            )}
+            {(view === "review"
+              ? reviewNavigable.some((entry) => entry.rows.some((row) => row.unread))
+              : snapshot.items.some((row) => row.unread)) && (
               <Button
                 variant="outline"
                 onClick={view === "review" ? nextReviewUnread : snapshot.nextUnread}
@@ -228,6 +244,9 @@ function App() {
               desk={snapshot}
               entries={reviews}
               visible={reviewVisible}
+              navigable={reviewNavigable}
+              showDone={showDone}
+              setShowDone={setShowDone}
               selected={reviewSelected}
               setSelected={setReviewSelected}
               clearQuery={() => setQuery("")}
@@ -361,35 +380,37 @@ function App() {
             </LayoutGroup>
           )}
         </main>
-        <footer className="flex items-center gap-4">
-          <span>
-            要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
-          </span>
-          <button
-            className="review-link"
-            onClick={() => {
-              snapshot.close();
-              setReviewSelected(null);
-              setView("review");
-            }}
-          >
-            確認待ちのPR{" "}
-            {reviews.filter((entry) => entry.url && entry.section === "attention").length} 件
-          </button>
-          <span>
-            申告・質問の情報不足{" "}
-            {
-              visible.filter(({ item }) =>
-                [item.coverage?.claims, item.coverage?.questions].some(coverageMissing),
-              ).length
-            }{" "}
-            件
-          </span>
-          <span className="muted">全 {visible.length} 件</span>
-          <div className="ml-auto">
-            {done} / {visible.length} 完了
-          </div>
-        </footer>
+        {view !== "review" && (
+          <footer className="flex items-center gap-4">
+            <span>
+              要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
+            </span>
+            <button
+              className="review-link"
+              onClick={() => {
+                snapshot.close();
+                setReviewSelected(null);
+                setView("review");
+              }}
+            >
+              確認待ちのPR{" "}
+              {reviews.filter((entry) => entry.url && entry.section === "attention").length} 件
+            </button>
+            <span>
+              申告・質問の情報不足{" "}
+              {
+                visible.filter(({ item }) =>
+                  [item.coverage?.claims, item.coverage?.questions].some(coverageMissing),
+                ).length
+              }{" "}
+              件
+            </span>
+            <span className="muted">全 {visible.length} 件</span>
+            <div className="ml-auto">
+              {done} / {visible.length} 完了
+            </div>
+          </footer>
+        )}
       </div>
       {current && view !== "review" && (
         <Detail key={current.item.key} desk={snapshot} row={current} />
