@@ -6,6 +6,7 @@ import type { Draft } from "./use-drafts";
 export type Baseline = {
   id: string;
   url: string;
+  tasks: string[];
   head?: string;
   ci?: string;
   reviewDecision?: string | null;
@@ -36,6 +37,7 @@ export function snapshots(items: Item[], url: string): Baseline[] {
     return {
       id,
       url,
+      tasks: group.map((item) => item.identity.taskId),
       head: snap?.head || undefined,
       ci: snap?.ciStale ? undefined : snap?.ci || undefined,
       reviewDecision: snap?.reviewDecision,
@@ -92,7 +94,27 @@ export function changes(previous: Baseline | undefined, current: Baseline) {
   compare("未解決", previous.unresolvedThreads, current.unresolvedThreads);
   for (const entry of current.questions) {
     const before = previous.questions.find((item) => item.task === entry.task);
-    if (!before || JSON.stringify(before.questions) === JSON.stringify(entry.questions)) continue;
+    const canonical = (questions: CommonQuestion[]) =>
+      questions
+        .map((q) => [
+          q.id,
+          q.text,
+          q.kind,
+          q.recipient,
+          q.reason || "",
+          (q.options || []).map((option) => [
+            option.text,
+            option.reason || "",
+            option.recommended || false,
+          ]),
+        ])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    if (
+      !before ||
+      JSON.stringify(canonical(before.questions)) === JSON.stringify(canonical(entry.questions))
+    ) {
+      continue;
+    }
     const describe = (questions: CommonQuestion[]) =>
       questions
         .map((question) =>
@@ -138,14 +160,8 @@ export function mergeBaselines(baselines: Baseline[], values: Baseline[]) {
 
     return {
       ...value,
-      head: value.head ?? old.head,
-      ci: value.ci ?? old.ci,
-      reviewDecision: value.reviewDecision ?? old.reviewDecision,
-      unresolvedThreads: value.unresolvedThreads ?? old.unresolvedThreads,
       questions: [
-        ...old.questions.filter(
-          (entry) => !value.questions.some((item) => item.task === entry.task),
-        ),
+        ...old.questions.filter((entry) => !value.tasks.includes(entry.task)),
         ...value.questions,
       ],
     };

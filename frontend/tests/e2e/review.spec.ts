@@ -347,6 +347,14 @@ test("compares the last confirmed PR version after two updates without reading i
       list.locator(".review-row").filter({ hasText: "#146" }).getByLabel("未読"),
     ).toBeVisible();
 
+    await page.reload();
+    await page.getByRole("button", { name: "レビュー", exact: true }).click();
+
+    await expect(detail.getByText("前回の確認からの変化")).toHaveCount(0);
+    await expect(
+      list.locator(".review-row").filter({ hasText: "#145" }).getByLabel("未読"),
+    ).toHaveCount(0);
+
     task.pullRequests[0].snapshot.head = head("b");
 
     await writeFile(input, JSON.stringify(report));

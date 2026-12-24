@@ -32,3 +32,32 @@ test("compares reported questions per task and preserves siblings across individ
   assert.deepEqual(changes(merged, snapshots([updatedOther, first], url)[0]), []);
   assert.equal(merged.questions.length, 2);
 });
+
+test("does not restore missing observations or the selected task's missing questions", () => {
+  const firstPr = first.pullRequests[0];
+  const observed = {
+    ...first,
+    pullRequests: [{ ...firstPr, snapshot: { head: "a", ci: "CI失敗", unresolvedThreads: 2 } }],
+  };
+  const old = snapshots([observed, other], url)[0];
+  const missing = {
+    ...first,
+    coverage: { questions: "unavailable" },
+    pullRequests: [{ ...firstPr, snapshot: { head: "b" } }],
+  };
+  const confirmed = mergeBaselines([old], snapshots([missing], url))[0];
+
+  assert.equal(confirmed.ci, undefined);
+  assert.equal(confirmed.unresolvedThreads, undefined);
+  assert.deepEqual(
+    confirmed.questions.map((q) => q.task),
+    [other.identity.taskId],
+  );
+
+  const recovered = {
+    ...first,
+    pullRequests: [{ ...firstPr, snapshot: { head: "b", ci: "CI成功", unresolvedThreads: 0 } }],
+  };
+
+  assert.deepEqual(changes(confirmed, snapshots([recovered, other], url)[0]), []);
+});
