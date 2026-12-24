@@ -12,6 +12,10 @@ export function taskKey(identity: TaskIdentity): string {
   return JSON.stringify([identity.parentThreadId, identity.generation, identity.taskId]);
 }
 
+export function coverageMissing(value: string | undefined) {
+  return value !== undefined && !["complete", "observed", "reported"].includes(value);
+}
+
 function withReview(entry: PrGraphEntry, task: CommonTask): PrGraphEntry {
   const snapshot = entry.snapshot;
   if (!snapshot?.head || !Array.isArray(task.observations)) return entry;
@@ -98,7 +102,7 @@ export function project(report: CommonReport): Report {
       ...task.validation.map((x) => `検証: ${x}`),
       `担当の申告: ${task.completion.claimed}`,
       ...Object.entries(task.coverage || {})
-        .filter(([, value]) => !["complete", "observed", "reported"].includes(value))
+        .filter(([, value]) => coverageMissing(value))
         .map(
           ([key]) =>
             `情報不足: ${
@@ -114,7 +118,21 @@ export function project(report: CommonReport): Report {
         ),
     ];
 
-    return { ...task, pullRequests, key, pulls, target, actor, report: reportLines.join("\n") };
+    const blocker =
+      task.coverage?.claims === "unavailable" && task.blocker === "完了申告と根拠は未記録"
+        ? null
+        : task.blocker;
+
+    return {
+      ...task,
+      blocker,
+      pullRequests,
+      key,
+      pulls,
+      target,
+      actor,
+      report: reportLines.join("\n"),
+    };
   });
 
   const coverage = report.coverage;

@@ -121,6 +121,7 @@ const approved = {
 test("all PRs determine the lane and surface conflicts and CI failures regardless of order", () => {
   const ready = {
     url: "https://github.com/a/b/pull/1",
+    dependsOn: [],
     snapshot: approved,
   };
   const failing = {
@@ -149,10 +150,12 @@ test("merged PRs do not block a remaining mergeable PR or imply verification", (
   };
   const open = {
     url: "https://github.com/a/b/pull/2",
+    dependsOn: [],
     snapshot: approved,
   };
   const otherOpen = {
     ...merged,
+    dependsOn: [],
     snapshot: approved,
   };
   const bothOpen = project({
@@ -263,6 +266,59 @@ test("unverified research without a blocker remains pending rather than stopped"
   assert.equal(describe(stopped, stopped.items[0]).column, "self");
 });
 
+test("missing claims stay with the coordinator while real refusals and questions remain visible", () => {
+  const missing = {
+    ...task,
+    nextActor: "unknown" as const,
+    blocker: "完了申告と根拠は未記録",
+    coverage: { claims: "unavailable", questions: "unavailable" },
+  };
+  const state = project({
+    version: 1,
+    tasks: [
+      missing,
+      { ...missing, blocker: null },
+      { ...missing, blocker: "起動拒否の履歴あり。完了申告と根拠は未記録" },
+      { ...missing, questions: [{ id: "q", recipient: "person", kind: "decision", text: "選ぶ" }] },
+      { ...task, nextActor: "worker", blocker: "担当が停止" },
+      { ...task, nextActor: "coordinator", blocker: "統括役が確認" },
+      { ...task, nextActor: "unknown", blocker: "担当が停止" },
+    ],
+  });
+
+  assert.deepEqual(
+    state.items.map((item) => describe(state, item).column),
+    ["work", "work", "self", "self", "work", "work", "self"],
+  );
+  assert.match(state.items[0].report, /担当の申告は未確認/);
+});
+
+test("Crew PR dependencies determine merge readiness and missing dependencies remain unknown", () => {
+  const parent = { url: "https://github.com/a/b/pull/1", dependsOn: [], snapshot: approved };
+  const child = {
+    url: "https://github.com/a/b/pull/2",
+    dependsOn: [parent.url],
+    snapshot: approved,
+  };
+  const state = project({
+    version: 1,
+    tasks: [
+      { ...task, nextActor: "none", pullRequests: [parent] },
+      { ...task, nextActor: "none", pullRequests: [child] },
+      {
+        ...task,
+        nextActor: "none",
+        pullRequests: [{ ...child, url: "https://github.com/a/b/pull/3", dependsOn: undefined }],
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    state.items.map((item) => describe(state, item).column),
+    ["merge", "work", "work"],
+  );
+});
+
 test("a verified draft needs opening unless someone is still working or waiting for a decision", () => {
   const draft: CommonTask = {
     ...task,
@@ -322,7 +378,11 @@ test("Crew review evidence must match the current PR for merge readiness", () =>
           ...task,
           nextActor: "none",
           pullRequests: [
-            { url, snapshot: { ...snapshot, ciState: "checks" in change ? "success" : undefined } },
+            {
+              url,
+              dependsOn: [],
+              snapshot: { ...snapshot, ciState: "checks" in change ? "success" : undefined },
+            },
           ],
           observations: [{ url, observation: { pr: { ...pr, ...change } } }],
         },

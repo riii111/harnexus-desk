@@ -14,6 +14,7 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { PrGraph } from "../../features/pr-graph/graph";
+import { coverageMissing } from "../../features/report/common-report";
 import type { Row } from "../../features/report/report";
 import { useReport } from "../../features/report/use-report";
 import { itemPrUrls } from "../../shared/api/report";
@@ -287,6 +288,15 @@ function App() {
         <footer className="flex items-center gap-4">
           <span>
             要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
+          </span>
+          <span>
+            申告・質問の情報不足{" "}
+            {
+              visible.filter(({ item }) =>
+                [item.coverage?.claims, item.coverage?.questions].some(coverageMissing),
+              ).length
+            }{" "}
+            件
           </span>
           <span className="muted">全 {visible.length} 件</span>
           <div className="ml-auto">
