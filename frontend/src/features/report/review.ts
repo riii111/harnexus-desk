@@ -48,9 +48,16 @@ export function reviewEntries(rows: Row[], graph: PrGraphEntry[]): ReviewEntry[]
           label: "進行中",
           summary: "",
           section: "work",
-          dependents: [...dependentUrls].flatMap((url) =>
-            relations.byUrl.get(url) ? [relations.byUrl.get(url)!] : [],
-          ),
+          dependents: [...dependentUrls].flatMap((url) => {
+            const dependent = relations.byUrl.get(url);
+
+            return dependent &&
+              !dependent.error &&
+              !dependent.stale &&
+              dependent.snapshot?.state === "OPEN"
+              ? [dependent]
+              : [];
+          }),
         };
         entries.set(key, entry);
       }
@@ -74,6 +81,12 @@ export function reviewEntries(rows: Row[], graph: PrGraphEntry[]): ReviewEntry[]
           pullRequests: row.item.pullRequests.filter((pr) => pr.url.toLowerCase() === entry.key),
           pulls: row.item.pulls.filter((pr) => pr.url.toLowerCase() === entry.key),
           questions: relevant.includes(row) ? row.item.questions : [],
+          nextActor:
+            !relevant.includes(row) &&
+            row.item.nextActor === "person" &&
+            row.item.questions.some((q) => q.recipient === "person")
+              ? "none"
+              : row.item.nextActor,
         },
         relations,
       ),

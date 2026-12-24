@@ -36,6 +36,7 @@ function App() {
   const current = snapshot.items.find((r) => r.item.key === snapshot.selected);
   const theme = useTheme();
   const [view, setView] = useState<"board" | "review" | "map">("board");
+  const [reviewSelected, setReviewSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -78,6 +79,44 @@ function App() {
       .toLowerCase()
       .includes(term);
   const visible = snapshot.items.filter(matchesRow);
+  const reviews = reviewEntries(snapshot.items, snapshot.state.prGraph);
+  const reviewVisible = reviews.filter(
+    (entry) =>
+      [entry.url, entry.title, entry.url && `PR #${entry.url.split("/").pop()}`]
+        .join(" ")
+        .toLowerCase()
+        .includes(term) ||
+      entry.rows.some(({ item, summary, kinds }) =>
+        [
+          item.title,
+          item.group,
+          summary,
+          ...item.questions.map((question) => question.text),
+          kinds.includes("action") ? "操作依頼" : "",
+          kinds.includes("decision") ? "判断待ち" : "",
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
+      ),
+  );
+
+  function nextReviewUnread() {
+    const candidates = reviewVisible.filter((entry) => entry.section !== "done");
+    const currentIndex = Math.max(
+      0,
+      candidates.findIndex((entry) => entry.key === reviewSelected),
+    );
+    for (let offset = 1; offset <= candidates.length; offset++) {
+      const next = candidates[(currentIndex + offset) % candidates.length];
+      if (next.rows.some((row) => row.unread)) {
+        setReviewSelected(next.key);
+        snapshot.open(next.rows[0].item.key);
+        break;
+      }
+    }
+  }
+
   const graph = snapshot.state.prGraph.filter((entry) => {
     const url = entry.url.toLowerCase();
     const matchesEntry = [
@@ -140,7 +179,16 @@ function App() {
               <Button
                 variant="ghost"
                 aria-pressed={view === "review"}
-                onClick={() => setView("review")}
+                onClick={() => {
+                  if (view !== "review" && snapshot.selected) {
+                    setReviewSelected(
+                      reviews.find((entry) =>
+                        entry.rows.some((row) => row.item.key === snapshot.selected),
+                      )?.key ?? null,
+                    );
+                  }
+                  setView("review");
+                }}
               >
                 <PanelLeft />
                 レビュー
@@ -161,7 +209,10 @@ function App() {
               />
             </label>
             {snapshot.items.some((row) => row.unread) && (
-              <Button variant="outline" onClick={snapshot.nextUnread}>
+              <Button
+                variant="outline"
+                onClick={view === "review" ? nextReviewUnread : snapshot.nextUnread}
+              >
                 次の未読
               </Button>
             )}
@@ -175,8 +226,10 @@ function App() {
           {view === "review" ? (
             <Review
               desk={snapshot}
-              query={query}
-              matchesRow={matchesRow}
+              entries={reviews}
+              visible={reviewVisible}
+              selected={reviewSelected}
+              setSelected={setReviewSelected}
               clearQuery={() => setQuery("")}
             />
           ) : view === "map" ? (
@@ -316,16 +369,12 @@ function App() {
             className="review-link"
             onClick={() => {
               snapshot.close();
+              setReviewSelected(null);
               setView("review");
             }}
           >
             確認待ちのPR{" "}
-            {
-              reviewEntries(snapshot.items, snapshot.state.prGraph).filter(
-                (entry) => entry.url && entry.section === "attention",
-              ).length
-            }{" "}
-            件
+            {reviews.filter((entry) => entry.url && entry.section === "attention").length} 件
           </button>
           <span>
             申告・質問の情報不足{" "}

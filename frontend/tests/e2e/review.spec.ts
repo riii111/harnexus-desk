@@ -78,10 +78,19 @@ test("review prioritizes dependent questions and navigates only the search resul
     await expect(list.getByText("進行中　3")).toBeVisible();
     await expect(list.getByText("完了　4")).toBeVisible();
 
-    await page.screenshot({ path: "/private/tmp/desk-review-36.png" });
     await page.keyboard.press("j");
 
     await expect(detail).toContainText("質問 143");
+
+    await page.getByRole("button", { name: "次の未読" }).click();
+
+    await expect(detail).toContainText("質問 144");
+
+    await page.getByRole("button", { name: /確認待ちのPR/ }).click();
+
+    await expect(detail).toContainText("質問 142");
+
+    await page.keyboard.press("j");
 
     await detail.getByRole("button", { name: "保留して次へ" }).click();
 
@@ -101,6 +110,34 @@ test("review prioritizes dependent questions and navigates only the search resul
     await page.keyboard.press("j");
 
     await expect(detail).toContainText("質問 143");
+
+    report.tasks[0].pullRequests.push(structuredClone(report.tasks[1].pullRequests[0]));
+
+    await writeFile(input, JSON.stringify(report));
+    await page.reload();
+    await page.getByRole("button", { name: "レビュー", exact: true }).click();
+    await page.getByLabel("検索").fill("#143");
+
+    await expect(list.locator(".review-row")).toHaveCount(1);
+    await expect(list.locator(".review-row").first()).toContainText("#143");
+
+    await page.getByLabel("検索").blur();
+    await page.keyboard.press("j");
+
+    await expect(detail.getByRole("link", { name: /#143/ }).first()).toBeVisible();
+
+    await page.evaluate(() => {
+      window.open = (url) => {
+        sessionStorage.setItem("opened-diff", String(url));
+
+        return null;
+      };
+    });
+    await page.keyboard.press("d");
+
+    await expect
+      .poll(() => page.evaluate(() => sessionStorage.getItem("opened-diff")))
+      .toBe(`${url(143)}/files`);
     expect(posts).toEqual([]);
   } finally {
     if (server.exitCode === null && server.signalCode === null) server.kill();

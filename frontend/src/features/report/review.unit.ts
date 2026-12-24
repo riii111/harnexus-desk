@@ -78,3 +78,30 @@ test("keeps question order stable when dependency information is unavailable", (
   );
   assert.equal(entries[2].section, "unknown");
 });
+
+test("ignores completed dependents and keeps shared questions on their primary PR", () => {
+  const first = task("first", [pr(1)], true);
+  const shared = task("shared", [pr(2), { url: url(3), snapshot: { state: "OPEN" } }], true);
+  first.nextActor = "person";
+  shared.nextActor = "person";
+  const closed = { ...pr(4, [url(2)]), snapshot: { state: "CLOSED" } };
+  const merged = { ...pr(5, [url(2)]), snapshot: { state: "MERGED" } };
+  const state = project({
+    version: 1,
+    tasks: [
+      first,
+      shared,
+      task("waiting", [pr(6, [url(1)])]),
+      task("closed", [closed]),
+      task("merged", [merged]),
+    ],
+  });
+  const entries = reviewEntries(
+    state.items.map((item) => describe(state, item)),
+    state.prGraph,
+  );
+
+  assert.equal(entries[0].url, url(1));
+  assert.equal(entries.find((entry) => entry.url === url(2))?.dependents.length, 0);
+  assert.equal(entries.find((entry) => entry.url === url(3))?.section, "work");
+});

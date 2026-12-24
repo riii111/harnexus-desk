@@ -1,7 +1,6 @@
 import { useState } from "react";
 
-import type { Row } from "../../features/report/report";
-import { reviewEntries, type ReviewEntry } from "../../features/report/review";
+import type { ReviewEntry } from "../../features/report/review";
 import type { Desk } from "../../features/report/use-report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
 import { Question, TaskEvidence } from "./detail";
@@ -18,29 +17,19 @@ const labels = {
 
 export function Review({
   desk,
-  query,
-  matchesRow,
+  entries,
+  visible,
+  selected,
+  setSelected,
   clearQuery,
 }: {
   desk: Desk;
-  query: string;
-  matchesRow: (row: Row) => boolean;
+  entries: ReviewEntry[];
+  visible: ReviewEntry[];
+  selected: string | null;
+  setSelected: (key: string | null) => void;
   clearQuery: () => void;
 }) {
-  const entries = reviewEntries(desk.items, desk.state.prGraph);
-  const term = query.trim().toLowerCase();
-  const visible = entries.filter(
-    (entry) =>
-      [entry.url, entry.title, `PR #${entry.url?.split("/").pop()}`]
-        .join(" ")
-        .toLowerCase()
-        .includes(term) || entry.rows.some(matchesRow),
-  );
-  const [selected, setSelected] = useState<string | null>(
-    () =>
-      entries.find((entry) => entry.rows.some((row) => row.item.key === desk.selected))?.key ??
-      null,
-  );
   const [showDone, setShowDone] = useState(false);
   const navigable = visible.filter((entry) => entry.section !== "done" || showDone);
   const current = navigable.find((entry) => entry.key === selected) ?? navigable[0];
