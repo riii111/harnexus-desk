@@ -272,7 +272,7 @@ async fn handle_mark_read(server: &Server, req: Request) -> Response {
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    let Ok(bytes) = to_bytes(req.into_body(), 4096).await else {
+    let Ok(bytes) = to_bytes(req.into_body(), 1_000_000).await else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let Ok(data) = serde_json::from_slice::<Value>(&bytes) else {

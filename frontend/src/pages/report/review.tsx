@@ -207,23 +207,6 @@ export function Review({
               </div>
               <div className="review-body">
                 {baselines.error && <p role="alert">{baselines.error}</p>}
-                {versions.map((version, i) => (
-                  <section key={version.id}>
-                    <h3>前回の確認からの変化</h3>
-                    {!previous[i] ? (
-                      <p>初回の確認です。</p>
-                    ) : changes(previous[i], version).length ? (
-                      changes(previous[i], version).map((change) => <p key={change}>{change}</p>)
-                    ) : (
-                      <p>比較できる項目に変化はありません。</p>
-                    )}
-                    <p>
-                      現在のコミット: {version.head || "不明"} · CI: {version.ci || "不明"} ·
-                      レビュー: {version.reviewDecision || "不明"} · 未解決:{" "}
-                      {version.unresolvedThreads ?? "不明"}
-                    </p>
-                  </section>
-                ))}
                 {current.rows.map((row) => {
                   const primary =
                     !current.url || row.item.pullRequests[0]?.url.toLowerCase() === current.key;
@@ -264,8 +247,10 @@ export function Review({
                           className="review-link"
                           disabled={!baselines.ready}
                           onClick={async () => {
-                            const values = row.item.pullRequests.flatMap((pull) =>
-                              snapshots([row.item], pull.url),
+                            const values = baselines.merge(
+                              row.item.pullRequests.flatMap((pull) =>
+                                snapshots([row.item], pull.url),
+                              ),
                             );
                             if (await desk.markRead(row.item, values)) baselines.apply(values);
                           }}
@@ -276,6 +261,30 @@ export function Review({
                     </section>
                   );
                 })}
+                {versions.map((version, i) => {
+                  const updates = changes(previous[i], version);
+
+                  return updates.length ? (
+                    <section key={version.id}>
+                      <h3>前回の確認からの変化</h3>
+                      {updates.map((change) => (
+                        <p key={change}>{change}</p>
+                      ))}
+                    </section>
+                  ) : null;
+                })}
+                {versions.map((version) => (
+                  <details key={`evidence-${version.id}`} className="task-evidence">
+                    <summary>PRの確認情報</summary>
+                    {version.head && <p>コミット: {version.head}</p>}
+                    {version.ci && <p>CI: {version.ci}</p>}
+                    {version.reviewDecision && <p>レビュー: {version.reviewDecision}</p>}
+                    {version.unresolvedThreads !== null &&
+                      version.unresolvedThreads !== undefined && (
+                        <p>未解決: {version.unresolvedThreads}</p>
+                      )}
+                  </details>
+                ))}
                 {current.dependents.length > 0 && (
                   <section>
                     <h3>このPRを待つ後続</h3>
@@ -292,7 +301,9 @@ export function Review({
                 )}
                 {current.url && (
                   <p>
-                    <External href={diff}>前回からの差分を見る ↗</External>
+                    <External href={diff}>
+                      {diff === current.url ? "PR全体を見る" : "前回からの差分を見る"} ↗
+                    </External>
                   </p>
                 )}
                 {current.rows.map((row) => (

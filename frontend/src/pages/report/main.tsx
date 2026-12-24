@@ -36,8 +36,8 @@ import "./detail.css";
 
 function App() {
   const snapshot = useReport();
-  const drafts = useDrafts();
-  const baselines = useBaselines(drafts.drafts);
+  const baselines = useBaselines();
+  const drafts = useDrafts(() => void baselines.refreshComments());
   const [showDrafts, setShowDrafts] = useState(false);
   const displayed = useDisplayedVersion(
     snapshot.selected,

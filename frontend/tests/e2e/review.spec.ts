@@ -336,7 +336,7 @@ test("compares the last confirmed PR version after two updates without reading i
     const list = page.getByLabel("PR一覧");
     const detail = page.getByLabel("レビュー詳細");
 
-    await expect(detail).toContainText("初回の確認です");
+    await expect(detail.getByText("前回の確認からの変化")).toHaveCount(0);
 
     await detail.getByRole("button", { name: "確認済み", exact: true }).click();
 
@@ -369,7 +369,7 @@ test("compares the last confirmed PR version after two updates without reading i
 
     await detail.getByRole("button", { name: "変更を見る" }).click();
 
-    await expect(detail).toContainText(`${head("a")} → ${head("c")}`);
+    await expect(detail).toContainText(`aaaaaaa → ccccccc`);
     await expect(detail).toContainText("CI失敗 → CI成功");
     await expect(detail.getByRole("link", { name: "前回からの差分を見る" })).toHaveAttribute(
       "href",
@@ -379,7 +379,7 @@ test("compares the last confirmed PR version after two updates without reading i
     await page.reload();
     await page.getByRole("button", { name: "レビュー", exact: true }).click();
 
-    await expect(detail).toContainText(`${head("a")} → ${head("c")}`);
+    await expect(detail).toContainText(`aaaaaaa → ccccccc`);
     await expect(
       list.locator(".review-row").filter({ hasText: "#146" }).getByLabel("未読"),
     ).toBeVisible();

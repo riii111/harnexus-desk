@@ -102,7 +102,7 @@ export function draftText(draft: Draft, items: Item[]): string {
     .join("\n");
 }
 
-export function useDrafts() {
+export function useDrafts(onCopied: () => void) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
@@ -195,6 +195,8 @@ export function useDrafts() {
             : draft,
         ),
       );
+
+      onCopied();
 
       return { ok: true, text };
     } catch {

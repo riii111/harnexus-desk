@@ -194,7 +194,9 @@ export function Detail({
           <button
             disabled={!baselines.ready}
             onClick={async () => {
-              const values = item.pullRequests.flatMap((pull) => snapshots([item], pull.url));
+              const values = baselines.merge(
+                item.pullRequests.flatMap((pull) => snapshots([item], pull.url)),
+              );
               if (await desk.markRead(item, values)) baselines.apply(values);
             }}
           >
