@@ -8,6 +8,7 @@ import {
   GitPullRequestClosed,
   GitMerge,
   CircleHelp,
+  PanelLeft,
 } from "lucide-react";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import { useRef, useState } from "react";
@@ -16,12 +17,14 @@ import { createRoot } from "react-dom/client";
 import { PrGraph } from "../../features/pr-graph/graph";
 import { coverageMissing } from "../../features/report/common-report";
 import type { Row } from "../../features/report/report";
+import { reviewEntries } from "../../features/report/review";
 import { useReport } from "../../features/report/use-report";
 import { itemPrUrls } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
 import { Button } from "../../shared/ui/button";
 import { DeskHeader, useTheme } from "../../shared/ui/desk-header";
 import { Detail } from "./detail";
+import { Review } from "./review";
 import { useLiveTheme } from "./use-live-theme";
 
 import "@xyflow/react/dist/style.css";
@@ -32,7 +35,9 @@ function App() {
   const snapshot = useReport();
   const current = snapshot.items.find((r) => r.item.key === snapshot.selected);
   const theme = useTheme();
-  const [map, setMap] = useState(false);
+  const [view, setView] = useState<"board" | "review" | "map">("board");
+  const [reviewSelected, setReviewSelected] = useState<string | null>(null);
+  const [showDone, setShowDone] = useState(false);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -75,6 +80,52 @@ function App() {
       .toLowerCase()
       .includes(term);
   const visible = snapshot.items.filter(matchesRow);
+  const reviews = reviewEntries(snapshot.items, snapshot.state.prGraph);
+  const reviewVisible = reviews.filter(
+    (entry) =>
+      [entry.url, entry.title, entry.url && `PR #${entry.url.split("/").pop()}`]
+        .join(" ")
+        .toLowerCase()
+        .includes(term) ||
+      entry.rows.some(({ item, summary, kinds }) =>
+        [
+          item.title,
+          item.group,
+          summary,
+          ...item.questions.map((question) => question.text),
+          kinds.includes("action") ? "操作依頼" : "",
+          kinds.includes("decision") ? "判断待ち" : "",
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
+      ),
+  );
+
+  const availableReview = reviewVisible.filter((entry) => entry.section !== "done" || showDone);
+  const activeReview =
+    availableReview.find((entry) => entry.key === reviewSelected) ?? availableReview[0];
+  const reviewNavigable =
+    !term && activeReview?.section === "attention"
+      ? availableReview.filter((entry) => entry.section === "attention")
+      : availableReview;
+
+  function nextReviewUnread() {
+    const candidates = reviewNavigable;
+    const currentIndex = Math.max(
+      0,
+      candidates.findIndex((entry) => entry.key === reviewSelected),
+    );
+    for (let offset = 1; offset <= candidates.length; offset++) {
+      const next = candidates[(currentIndex + offset) % candidates.length];
+      if (next.rows.some((row) => row.unread)) {
+        setReviewSelected(next.key);
+        snapshot.open(next.rows[0].item.key);
+        break;
+      }
+    }
+  }
+
   const graph = snapshot.state.prGraph.filter((entry) => {
     const url = entry.url.toLowerCase();
     const matchesEntry = [
@@ -106,10 +157,11 @@ function App() {
     <MotionConfig reducedMotion="user">
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- 詳細側で Escape を処理するため、背景ではクリックだけを扱う。 */}
       <div
-        className="app"
+        className={`app ${view === "review" ? "review-app" : ""}`}
         data-theme={theme.name}
         onClick={(event) => {
           if (
+            view !== "review" &&
             snapshot.showingDetail &&
             !(event.target as HTMLElement).closest("button, a, article")
           ) {
@@ -125,11 +177,32 @@ function App() {
         <main>
           <div className="toolbar flex items-center gap-3">
             <div className="switch flex">
-              <Button variant="ghost" aria-pressed={!map} onClick={() => setMap(false)}>
+              <Button
+                variant="ghost"
+                aria-pressed={view === "board"}
+                onClick={() => setView("board")}
+              >
                 <Columns3 />
                 カンバン
               </Button>
-              <Button variant="ghost" aria-pressed={map} onClick={() => setMap(true)}>
+              <Button
+                variant="ghost"
+                aria-pressed={view === "review"}
+                onClick={() => {
+                  if (view !== "review" && snapshot.selected) {
+                    setReviewSelected(
+                      reviews.find((entry) =>
+                        entry.rows.some((row) => row.item.key === snapshot.selected),
+                      )?.key ?? null,
+                    );
+                  }
+                  setView("review");
+                }}
+              >
+                <PanelLeft />
+                レビュー
+              </Button>
+              <Button variant="ghost" aria-pressed={view === "map"} onClick={() => setView("map")}>
                 <Workflow />
                 PRの関係図
               </Button>
@@ -144,8 +217,18 @@ function App() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
-            {snapshot.items.some((row) => row.unread) && (
-              <Button variant="outline" onClick={snapshot.nextUnread}>
+            {view === "review" && (
+              <Button variant="outline" onClick={() => setReviewSelected(null)}>
+                確認待ちのPR
+              </Button>
+            )}
+            {(view === "review"
+              ? reviewNavigable.some((entry) => entry.rows.some((row) => row.unread))
+              : snapshot.items.some((row) => row.unread)) && (
+              <Button
+                variant="outline"
+                onClick={view === "review" ? nextReviewUnread : snapshot.nextUnread}
+              >
                 次の未読
               </Button>
             )}
@@ -156,7 +239,19 @@ function App() {
               {warning}
             </p>
           ))}
-          {map ? (
+          {view === "review" ? (
+            <Review
+              desk={snapshot}
+              entries={reviews}
+              visible={reviewVisible}
+              navigable={reviewNavigable}
+              showDone={showDone}
+              setShowDone={setShowDone}
+              selected={reviewSelected}
+              setSelected={setReviewSelected}
+              clearQuery={() => setQuery("")}
+            />
+          ) : view === "map" ? (
             <PrGraph
               entries={graph}
               allEntries={snapshot.state.prGraph}
@@ -285,26 +380,41 @@ function App() {
             </LayoutGroup>
           )}
         </main>
-        <footer className="flex items-center gap-4">
-          <span>
-            要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
-          </span>
-          <span>
-            申告・質問の情報不足{" "}
-            {
-              visible.filter(({ item }) =>
-                [item.coverage?.claims, item.coverage?.questions].some(coverageMissing),
-              ).length
-            }{" "}
-            件
-          </span>
-          <span className="muted">全 {visible.length} 件</span>
-          <div className="ml-auto">
-            {done} / {visible.length} 完了
-          </div>
-        </footer>
+        {view !== "review" && (
+          <footer className="flex items-center gap-4">
+            <span>
+              要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
+            </span>
+            <button
+              className="review-link"
+              onClick={() => {
+                snapshot.close();
+                setReviewSelected(null);
+                setView("review");
+              }}
+            >
+              確認待ちのPR{" "}
+              {reviews.filter((entry) => entry.url && entry.section === "attention").length} 件
+            </button>
+            <span>
+              申告・質問の情報不足{" "}
+              {
+                visible.filter(({ item }) =>
+                  [item.coverage?.claims, item.coverage?.questions].some(coverageMissing),
+                ).length
+              }{" "}
+              件
+            </span>
+            <span className="muted">全 {visible.length} 件</span>
+            <div className="ml-auto">
+              {done} / {visible.length} 完了
+            </div>
+          </footer>
+        )}
       </div>
-      {current && <Detail key={current.item.key} desk={snapshot} row={current} />}
+      {current && view !== "review" && (
+        <Detail key={current.item.key} desk={snapshot} row={current} />
+      )}
     </MotionConfig>
   );
 }
