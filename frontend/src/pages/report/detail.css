@@ -218,3 +218,47 @@
 .review-unread {
   color: var(--accent);
 }
+.draft-editor,
+.draft-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  margin: 12px 0;
+}
+.draft-editor label,
+.draft-card label,
+.draft-list label {
+  display: block;
+  margin: 8px 0;
+}
+.draft-editor textarea,
+.draft-card textarea,
+.draft-list textarea,
+.draft-editor input,
+.draft-card input {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.draft-editor textarea,
+.draft-card textarea,
+.draft-list textarea {
+  min-height: 90px;
+}
+.draft-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.draft-editor button,
+.draft-card button,
+.draft-list section > button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 4px;
+}

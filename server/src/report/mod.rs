@@ -212,6 +212,44 @@ struct Server {
     prefix: String,
 }
 
+async fn handle_draft(server: &Server, name: &str, req: Request) -> Response {
+    if !http::exactly(
+        req.headers(),
+        header::ORIGIN,
+        &format!("http://{}", server.host),
+    ) || !http::exactly(req.headers(), header::CONTENT_TYPE, "application/json")
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+
+    let Ok(bytes) = to_bytes(req.into_body(), 1_000_000).await else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(data) = serde_json::from_slice::<Value>(&bytes) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let result = match name {
+        "draft" => match data["id"].as_str() {
+            Some(id) if !id.is_empty() && id.len() <= 4096 && data.is_object() => {
+                store::save_draft(&server.desk, id, &data)
+            }
+            _ => return StatusCode::BAD_REQUEST.into_response(),
+        },
+        "delete-draft" => match data["id"].as_str() {
+            Some(id) => store::delete_draft(&server.desk, id),
+            None => return StatusCode::BAD_REQUEST.into_response(),
+        },
+        _ => match (data["drafts"].as_array(), data["time"].as_str()) {
+            (Some(drafts), Some(time)) => store::copied(&server.desk, drafts, time),
+            _ => return StatusCode::BAD_REQUEST.into_response(),
+        },
+    };
+    match result {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
 async fn handle(State(server): State<Server>, req: Request) -> Response {
     if !http::exactly(req.headers(), header::HOST, &server.host) {
         return StatusCode::FORBIDDEN.into_response();
@@ -221,6 +259,11 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
         return StatusCode::NOT_FOUND.into_response();
     };
     let name = name.to_owned();
+    if req.method() == Method::POST
+        && ["draft", "delete-draft", "copied-drafts"].contains(&name.as_str())
+    {
+        return handle_draft(&server, &name, req).await;
+    }
     if req.method() == Method::POST && name == "mark-read" {
         if !http::exactly(
             req.headers(),
@@ -263,6 +306,10 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
     }
 
     match name.as_str() {
+        "drafts" => store::drafts(&server.desk).map_or_else(
+            |_| StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            |drafts| Json(json!({"drafts": drafts})).into_response(),
+        ),
         "" => Html(include_str!("../../static/report.html")).into_response(),
         "state" => match server.source.read(false).await {
             Ok(report) => store::seen(&server.desk, &report).map_or_else(
