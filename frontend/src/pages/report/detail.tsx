@@ -148,7 +148,7 @@ export function TaskEvidence({
       <p>照合結果: {item.completion.verified ? "確認済み" : "未確認"}</p>
       <GoalEvidence common={item} />
       <p>
-        更新時刻:{" "}
+        担当の報告時刻:{" "}
         {item.updatedAt ? (
           <time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleString()}</time>
         ) : (
@@ -165,7 +165,17 @@ export function TaskEvidence({
   );
 }
 
-export function Detail({ row, desk }: { row: Row; desk: Desk }) {
+export function Detail({
+  row,
+  desk,
+  changed,
+  showLatest,
+}: {
+  row: Row;
+  desk: Desk;
+  changed: boolean;
+  showLatest: () => void;
+}) {
   const { item } = row;
   const ref = useScrollPosition(desk.cache.positions, item.key);
 
@@ -179,6 +189,11 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
         <button onClick={desk.close}>← 一覧に戻る</button>
         {row.unread && <button onClick={() => desk.markRead(item)}>既読にする</button>}
       </div>
+      {changed && (
+        <p className="update-notice">
+          更新があります　<button onClick={showLatest}>変更を見る</button>
+        </p>
+      )}
       <h2>{item.title}</h2>
       {item.questions.map((q) => (
         <Question question={q} key={q.id} />

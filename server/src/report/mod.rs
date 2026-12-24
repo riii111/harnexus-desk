@@ -119,6 +119,13 @@ struct CrewCache {
 }
 
 impl Source {
+    const fn kind(&self) -> &'static str {
+        match self {
+            Self::File(_) => "file",
+            Self::Crew { .. } => "crew",
+        }
+    }
+
     async fn read(&self, fresh: bool) -> Result<Value> {
         match self {
             Self::File(path) => parse(&fs::read(path)?),
@@ -244,15 +251,18 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
                 |_| {
                     (
                         StatusCode::SERVICE_UNAVAILABLE,
-                        Json(json!({"error":"記録を読み取れません"})),
+                        Json(json!({"error":"記録を読み取れません","source":server.source.kind()})),
                     )
                         .into_response()
                 },
-                |seen| Json(json!({"commonReport":report,"seen":seen})).into_response(),
+                |seen| {
+                    Json(json!({"commonReport":report,"seen":seen,"source":server.source.kind()}))
+                        .into_response()
+                },
             ),
             Err(_) => (
                 StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"error":"報告を読み取れません"})),
+                Json(json!({"error":"報告を読み取れません","source":server.source.kind()})),
             )
                 .into_response(),
         },
