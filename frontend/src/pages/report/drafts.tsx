@@ -23,17 +23,20 @@ export function DraftEditor({
         (entry.text.trim() || entry.location.trim() || entry.selection),
     ) || initial;
   const changed = difference(draft, [item]);
+  const questionChanged =
+    !!question && !!draft.question && JSON.stringify(question) !== JSON.stringify(draft.question);
+  const shownQuestion = questionChanged ? draft.question : question;
 
   return (
     <div className={question ? "question-editor" : "draft-editor"}>
-      {question && (
+      {shownQuestion && (
         <>
-          <h3>{question.text}</h3>
-          {question.recipient !== "person" && <p>統括役宛て</p>}
-          {question.reason && <p className="question-reason">{question.reason}</p>}
-          {question.options?.length ? (
-            <fieldset className="choices" aria-label={question.text}>
-              {question.options.map((option) => (
+          <h3>{shownQuestion.text}</h3>
+          {shownQuestion.recipient !== "person" && <p>統括役宛て</p>}
+          {shownQuestion.reason && <p className="question-reason">{shownQuestion.reason}</p>}
+          {shownQuestion.options?.length ? (
+            <fieldset className="choices" aria-label={shownQuestion.text}>
+              {shownQuestion.options.map((option) => (
                 <label
                   className={`choice ${draft.selection === option.text ? "selected" : ""}`}
                   key={option.text}
@@ -57,10 +60,15 @@ export function DraftEditor({
         </>
       )}
       {changed.length > 0 && <p role="status">旧版: {changed.join("・")}</p>}
+      {questionChanged && (
+        <button type="button" onClick={() => drafts.remove(draft.id)}>
+          旧版の下書きを削除して新版で回答
+        </button>
+      )}
       <label>
-        {question ? (question.options?.length ? "補足（任意）" : "回答") : "追加指摘"}
+        {shownQuestion ? (shownQuestion.options?.length ? "補足（任意）" : "回答") : "追加指摘"}
         <textarea
-          aria-label={question ? `回答: ${question.text}` : "追加指摘"}
+          aria-label={shownQuestion ? `回答: ${shownQuestion.text}` : "追加指摘"}
           value={draft.text}
           disabled={!drafts.ready}
           onChange={(event) => drafts.save({ ...draft, text: event.target.value })}
@@ -203,17 +211,22 @@ export function DraftList({
                 {draft.copiedAt && <button onClick={() => void copy([draft])}>再コピー</button>}
               </article>
             ))}
-            <button
-              disabled={!group.some((draft) => draft.text.trim() && !draft.copiedAt)}
-              onClick={() =>
-                void copy(group.filter((draft) => draft.text.trim() && !draft.copiedAt))
-              }
-            >
-              {group.filter((draft) => draft.text.trim() && !draft.copiedAt).length}件まとめてコピー
-            </button>
+            <GroupCopy group={group} copy={copy} />
           </section>
         ))}
       </div>
     </div>
+  );
+}
+
+function GroupCopy({ group, copy }: { group: Draft[]; copy: (drafts: Draft[]) => Promise<void> }) {
+  const pending = group.filter(
+    (draft) => (draft.text.trim() || draft.selection) && !draft.copiedAt,
+  );
+
+  return (
+    <button disabled={!pending.length} onClick={() => void copy(pending)}>
+      {pending.length}件まとめてコピー
+    </button>
   );
 }

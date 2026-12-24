@@ -1,3 +1,4 @@
+import { coverageMissing } from "../../features/report/common-report";
 import { isReviewUnread, type ReviewEntry } from "../../features/report/review";
 import {
   changes,
@@ -74,7 +75,40 @@ export function Review({
 
           return changes(before, value);
         })
-      : [];
+      : current && latest
+        ? current.rows.flatMap((row) => {
+            const next = latest.rows.find((value) => value.item.key === row.item.key);
+            if (
+              !next ||
+              coverageMissing(row.item.coverage?.questions) ||
+              coverageMissing(next.item.coverage?.questions) ||
+              JSON.stringify(row.item.questions) === JSON.stringify(next.item.questions)
+            ) {
+              return [];
+            }
+            const describeQuestions = (questions: typeof row.item.questions) =>
+              questions
+                .map((q) =>
+                  [
+                    q.text,
+                    q.recipient === "person" ? "本人宛て" : "統括役宛て",
+                    q.kind,
+                    q.reason,
+                    ...(q.options || []).map(
+                      (option) =>
+                        `${option.text}${option.recommended ? "（推奨）" : ""}${option.reason ? `: ${option.reason}` : ""}`,
+                    ),
+                  ]
+                    .filter(Boolean)
+                    .join(" / "),
+                )
+                .join("、") || "質問なし";
+
+            return [
+              `質問: ${describeQuestions(row.item.questions)} → ${describeQuestions(next.item.questions)}`,
+            ];
+          })
+        : [];
   const index = navigable.findIndex((entry) => entry.key === current?.key);
 
   function select(entry: ReviewEntry) {
@@ -147,7 +181,8 @@ export function Review({
                       draft.parent === row.item.identity.parentThreadId &&
                       draft.generation === row.item.identity.generation &&
                       (draft.text.trim() || draft.selection) &&
-                      (draft.question || draft.url.toLowerCase() === entry.url?.toLowerCase()),
+                      (draft.question ||
+                        draft.url.toLowerCase() === (entry.url || "").toLowerCase()),
                   ),
                 ) && <span className="draft-indicator">下書き</span>}
               </span>

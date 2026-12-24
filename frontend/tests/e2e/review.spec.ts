@@ -395,3 +395,60 @@ test("compares the last confirmed PR version after two updates without reading i
     await rm(desk, { recursive: true, force: true });
   }
 });
+
+test("shows question updates and draft indicators for a consultation without a PR", async ({
+  page,
+}) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-consultation-"));
+  const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
+  const task = report.tasks[0];
+  report.tasks = [task];
+  task.pullRequests = [];
+  task.questions = [{ id: "q", recipient: "person", kind: "decision", text: "旧質問" }];
+  const input = join(desk, "report.json");
+
+  await writeFile(input, JSON.stringify(report));
+  const server = spawn("../target/debug/harnexus-desk", [
+    "report",
+    "--desk",
+    desk,
+    "--input",
+    input,
+  ]);
+  const closed = once(server, "close");
+  try {
+    const address = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      closed.then(() => {
+        throw new Error("server exited");
+      }),
+    ]);
+
+    await page.goto(address);
+    await page.getByRole("button", { name: "レビュー", exact: true }).click();
+    await page.getByLabel("追加指摘").fill("確認事項");
+
+    await expect(page.getByLabel("PR一覧").getByText("下書き", { exact: true })).toBeVisible();
+
+    task.questions[0].text = "新質問";
+
+    await writeFile(input, JSON.stringify(report));
+
+    await expect(page.getByLabel("レビュー詳細").locator(".update-notice")).toContainText(
+      /旧質問.*→ 新質問/,
+    );
+
+    await page.getByRole("button", { name: "変更を見る" }).click();
+
+    await expect(page.getByLabel("レビュー詳細")).toContainText("新質問");
+
+    await page.getByRole("button", { name: "確認して次へ" }).click();
+
+    await expect(page.getByLabel("PR一覧").getByLabel("未読")).toHaveCount(0);
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) server.kill();
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});

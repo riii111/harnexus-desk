@@ -273,6 +273,7 @@ test("keeps a choice and supplementary text across changes, reload, and copy", a
         { text: "第二案", reason: "理由二" },
       ],
     },
+    { id: "free", recipient: "person", kind: "decision", text: "自由回答" },
   ];
   task.pullRequests = [
     { url: "https://github.com/example/repo/pull/1", snapshot: { state: "OPEN", head: "old" } },
@@ -307,7 +308,16 @@ test("keeps a choice and supplementary text across changes, reload, and copy", a
     await expect(first).not.toBeChecked();
 
     await first.check();
+    await page.getByRole("button", { name: /下書き 1/ }).click();
+    await page.getByRole("button", { name: "1件まとめてコピー" }).click();
+
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("選択: 第一案");
+
+    await page.getByRole("button", { name: "確認に戻る" }).click();
     await page.getByLabel("回答: 方針").fill("補足です");
+    await page.getByLabel("回答: 自由回答").fill("別の回答");
     await second.check();
 
     await expect(page.getByLabel("回答: 方針")).toHaveValue("補足です");
@@ -324,13 +334,43 @@ test("keeps a choice and supplementary text across changes, reload, and copy", a
     await expect(second).toBeChecked();
     await expect(page.getByLabel("回答: 方針")).toHaveValue("補足です");
 
-    await page.getByRole("button", { name: /下書き 1/ }).click();
+    await page.getByLabel("回答: 方針").fill("");
+    await page.getByRole("button", { name: /下書き 2/ }).click();
+    await page.getByRole("button", { name: "2件まとめてコピー" }).click();
+
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("別の回答");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("選択: 第二案");
+
+    await page.getByRole("button", { name: "確認に戻る" }).click();
+    await page.getByLabel("回答: 方針").fill("補足です");
+    await page.getByRole("button", { name: /下書き 2/ }).click();
     await page.getByRole("button", { name: "1件まとめてコピー" }).click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
 
     expect(copied).toContain("選択: 第二案");
     expect(copied.match(/第二案/g)).toHaveLength(1);
     expect(copied.match(/補足です/g)).toHaveLength(1);
+
+    await page.getByRole("button", { name: "確認に戻る" }).click();
+    task.questions[0].text = "新版の方針";
+    task.questions[0].options = [{ text: "新版の案" }];
+
+    await writeFile(input, JSON.stringify(report));
+    await page.getByRole("button", { name: "変更を見る" }).click();
+
+    await expect(page.getByRole("radio", { name: "新版の案" })).toHaveCount(0);
+    await expect(second).toBeChecked();
+
+    await page.getByRole("button", { name: "旧版の下書きを削除して新版で回答" }).click();
+    await page.getByRole("radio", { name: "新版の案" }).check();
+    task.questions[0].options = [];
+
+    await writeFile(input, JSON.stringify(report));
+    await page.getByRole("button", { name: "変更を見る" }).click();
+
+    await expect(page.getByRole("radio", { name: "新版の案" })).toBeChecked();
   } finally {
     if (server.exitCode === null && server.signalCode === null) server.kill();
     await closed;
