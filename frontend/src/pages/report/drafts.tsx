@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import { summarizeChanges } from "../../features/report/change-summary";
 import { difference, draftFor, type Draft, type Drafts } from "../../features/report/use-drafts";
 import type { CommonQuestion, Item } from "../../shared/api/report";
 
@@ -59,7 +60,14 @@ export function DraftEditor({
           ) : null}
         </>
       )}
-      {changed.length > 0 && <p role="status">旧版: {changed.join("・")}</p>}
+      {changed.length > 0 && (
+        <details>
+          <summary>旧版: {summarizeChanges(changed)}</summary>
+          {changed.map((change) => (
+            <p key={change}>{change}</p>
+          ))}
+        </details>
+      )}
       {questionChanged && (
         <button type="button" onClick={() => drafts.remove(draft.id)}>
           旧版の下書きを削除して新版で回答
@@ -158,9 +166,14 @@ export function DraftList({
                 </button>
                 {draft.question && <p>質問: {draft.question.text}</p>}
                 {draft.selection && <p>選択: {draft.selection}</p>}
-                {difference(draft, items).map((change) => (
-                  <p key={change}>旧版: {change}</p>
-                ))}
+                {difference(draft, items).length > 0 && (
+                  <details>
+                    <summary>旧版: {summarizeChanges(difference(draft, items))}</summary>
+                    {difference(draft, items).map((change) => (
+                      <p key={change}>{change}</p>
+                    ))}
+                  </details>
+                )}
                 {draft.copiedAt && <p>コピー: {new Date(draft.copiedAt).toLocaleString()}</p>}
                 {editing === draft.id ? (
                   <>

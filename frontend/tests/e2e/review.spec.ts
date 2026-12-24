@@ -371,6 +371,11 @@ test("compares the last confirmed PR version after two updates without reading i
 
     await writeFile(input, JSON.stringify(report));
     await latestResponse;
+    const notice = detail.locator(".update-notice");
+
+    await expect(notice).toContainText("コミットを変更・CI成功");
+    await expect(notice).not.toContainText("aaaaaaa");
+    await expect(notice).not.toContainText("ccccccc");
 
     await detail.getByRole("button", { name: "変更を見る" }).click();
 
@@ -435,7 +440,7 @@ test("shows question updates and draft indicators for a consultation without a P
     await writeFile(input, JSON.stringify(report));
 
     await expect(page.getByLabel("レビュー詳細").locator(".update-notice")).toContainText(
-      /旧質問.*→ 新質問/,
+      "質問を変更",
     );
 
     await page.getByRole("button", { name: "変更を見る" }).click();

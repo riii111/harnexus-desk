@@ -1,3 +1,4 @@
+import { summarizeChanges } from "../../features/report/change-summary";
 import { coverageMissing } from "../../features/report/common-report";
 import { isReviewUnread, type ReviewEntry } from "../../features/report/review";
 import {
@@ -229,7 +230,7 @@ export function Review({
               {displayed.changed && (
                 <p className="update-notice">
                   {current.url ? `#${current.url.split("/").pop()} に` : ""}更新があります
-                  {updates.length ? `: ${updates.join("・")}　` : "　"}
+                  {updates.length ? `: ${summarizeChanges(updates)}　` : "　"}
                   <button onClick={displayed.showLatest} disabled={!latest}>
                     変更を見る
                   </button>
@@ -309,12 +310,12 @@ export function Review({
                   const updates = changes(previous[i], version);
 
                   return updates.length ? (
-                    <section key={version.id}>
-                      <h3>前回の確認からの変化</h3>
+                    <details key={version.id}>
+                      <summary>前回の確認からの変化: {summarizeChanges(updates)}</summary>
                       {updates.map((change) => (
                         <p key={change}>{change}</p>
                       ))}
-                    </section>
+                    </details>
                   ) : null;
                 })}
                 {versions.map((version) => (

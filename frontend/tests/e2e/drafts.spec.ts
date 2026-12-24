@@ -355,22 +355,30 @@ test("keeps a choice and supplementary text across changes, reload, and copy", a
 
     await page.getByRole("button", { name: "確認に戻る" }).click();
     task.questions[0].text = "新版の方針";
-    task.questions[0].options = [{ text: "新版の案" }];
+    task.questions[0].options = [{ text: "新版の案", reason: "長い選択肢の理由".repeat(100) }];
 
     await writeFile(input, JSON.stringify(report));
+    const notice = page.getByLabel("レビュー詳細").locator(".update-notice");
+
+    await expect(notice).toContainText("質問を変更");
+    await expect(notice).not.toContainText("長い選択肢の理由");
+    expect((await notice.boundingBox())?.height).toBeLessThan(80);
+
     await page.getByRole("button", { name: "変更を見る" }).click();
 
-    await expect(page.getByRole("radio", { name: "新版の案" })).toHaveCount(0);
+    await expect(page.getByText("旧版: 質問を変更")).toBeVisible();
+    await expect(page.getByText(/質問が変更されました:/)).toBeHidden();
+    await expect(page.getByRole("radio", { name: /新版の案/ })).toHaveCount(0);
     await expect(second).toBeChecked();
 
     await page.getByRole("button", { name: "旧版の下書きを削除して新版で回答" }).click();
-    await page.getByRole("radio", { name: "新版の案" }).check();
+    await page.getByRole("radio", { name: /新版の案/ }).check();
     task.questions[0].options = [];
 
     await writeFile(input, JSON.stringify(report));
     await page.getByRole("button", { name: "変更を見る" }).click();
 
-    await expect(page.getByRole("radio", { name: "新版の案" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: /新版の案/ })).toBeChecked();
   } finally {
     if (server.exitCode === null && server.signalCode === null) server.kill();
     await closed;
