@@ -106,7 +106,7 @@ function App() {
   const activeReview =
     availableReview.find((entry) => entry.key === reviewSelected) ?? availableReview[0];
   const reviewNavigable =
-    activeReview?.section === "attention"
+    !term && activeReview?.section === "attention"
       ? availableReview.filter((entry) => entry.section === "attention")
       : availableReview;
 

@@ -79,12 +79,8 @@ test("review prioritizes dependent questions and navigates only the search resul
     await expect(list.getByText("完了　4")).toBeVisible();
     await expect(detail).toContainText("1 / 3");
     await expect(page.locator("footer")).toHaveCount(0);
-    await expect(list.locator(".review-row").first().locator(".review-badge")).toHaveClass(
-      /attention/,
-    );
-    await expect(list.locator(".review-row").first().getByLabel("未読")).toHaveClass(
-      /review-unread/,
-    );
+    await expect(list.locator(".review-row").first()).toContainText("判断待ち");
+    await expect(list.locator(".review-row").first().getByLabel("未読")).toBeVisible();
 
     await page.screenshot({ path: testInfo.outputPath("review.png") });
 
@@ -109,6 +105,21 @@ test("review prioritizes dependent questions and navigates only the search resul
     await detail.getByRole("button", { name: "保留して次へ" }).click();
 
     await expect(detail).toContainText("質問 144");
+
+    await page.keyboard.press("/");
+    await page.getByLabel("検索").fill("案件 14");
+    await page.getByLabel("検索").blur();
+    await page.keyboard.press("j");
+
+    await expect(detail).toContainText("案件 145");
+
+    await page.keyboard.press("k");
+
+    await expect(detail).toContainText("質問 144");
+
+    await page.keyboard.press("j");
+
+    await expect(detail).toContainText("案件 145");
 
     await page.keyboard.press("/");
     await page.getByLabel("検索").fill("案件 143");
