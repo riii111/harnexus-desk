@@ -201,7 +201,7 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
 
     await unknownCard.click();
 
-    await expect(detail).toContainText("更新時刻: 不明");
+    await expect(detail).toContainText("担当の報告時刻: 不明");
     await expect(detail).toContainText("照合理由: 親の評価がありません");
     await expect(detail).toContainText("結論: <img src=x onerror=alert(1)>");
     await expect(detail.locator("img")).toHaveCount(0);

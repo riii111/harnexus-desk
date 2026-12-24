@@ -44,6 +44,7 @@ function App() {
   const [reviewSelected, setReviewSelected] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [query, setQuery] = useState("");
+  const [previousQuery, setPreviousQuery] = useState(query);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useLiveTheme(theme.name);
@@ -110,13 +111,13 @@ function App() {
   const availableReview = reviewVisible.filter((entry) => entry.section !== "done" || showDone);
   const activeReview =
     availableReview.find((entry) => entry.key === reviewSelected) ?? availableReview[0];
-  if (view === "review" && activeReview) {
-    if (
-      !reviewSelected ||
-      (term && !availableReview.some((entry) => entry.key === reviewSelected))
-    ) {
-      setReviewSelected(activeReview.key);
+  if (query !== previousQuery) {
+    setPreviousQuery(query);
+    if (reviewSelected && !availableReview.some((entry) => entry.key === reviewSelected)) {
+      setReviewSelected(activeReview?.key ?? null);
     }
+  } else if (view === "review" && !reviewSelected && activeReview) {
+    setReviewSelected(activeReview.key);
   }
   const reviewNavigable =
     !term && activeReview?.section === "attention"
