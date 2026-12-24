@@ -15,6 +15,7 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { PrGraph } from "../../features/pr-graph/graph";
+import { coverageMissing } from "../../features/report/common-report";
 import type { Row } from "../../features/report/report";
 import { reviewEntries } from "../../features/report/review";
 import { useReport } from "../../features/report/use-report";
@@ -326,6 +327,15 @@ function App() {
             }{" "}
             件
           </button>
+          <span>
+            申告・質問の情報不足{" "}
+            {
+              visible.filter(({ item }) =>
+                [item.coverage?.claims, item.coverage?.questions].some(coverageMissing),
+              ).length
+            }{" "}
+            件
+          </span>
           <span className="muted">全 {visible.length} 件</span>
           <div className="ml-auto">
             {done} / {visible.length} 完了

@@ -79,6 +79,7 @@ export function prStatus(entry: PrGraphEntry, relations: ReturnType<typeof prGra
   if (parent) dependencies.add(parent);
   const waiting: string[] = [];
   if (relations.cyclic.has(id)) waiting.push("ブランチ関係が循環しています");
+  if (!entry.dependsOn) waiting.push("PRの依存関係は未確認");
   for (const url of dependencies) {
     const prior = relations.byUrl.get(url);
     const name = "PR #" + url.split("/").pop();

@@ -107,7 +107,7 @@ test("candidate needs current CI, review and merge evidence", () => {
     ciState: "success",
     unresolvedThreads: 0,
   };
-  const entry = { url: "child", snapshot };
+  const entry = { url: "child", snapshot, dependsOn: [] };
   const relations = prGraphRelations([entry]);
 
   assert.ok(prStatus(entry, relations).candidate);

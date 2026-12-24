@@ -184,7 +184,14 @@ export function Detail({ row, desk }: { row: Row; desk: Desk }) {
         <Question question={q} key={q.id} />
       ))}
       {item.nextActor === "person" || item.questions.some((q) => q.recipient === "person") ? (
-        <p>回答は親のチャットに書いてください。</p>
+        <p>
+          回答は親のチャットに書いてください。
+          {/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            item.identity.parentThreadId,
+          ) && (
+            <a href={`codex://threads/${item.identity.parentThreadId}`}>Codexの親チャットを開く</a>
+          )}
+        </p>
       ) : null}
       {item.pulls.map(({ url }) => (
         <p key={url}>

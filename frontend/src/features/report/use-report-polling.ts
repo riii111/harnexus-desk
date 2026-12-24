@@ -2,9 +2,16 @@ import { useEffect } from "react";
 
 export function useReportPolling(load: () => Promise<void>) {
   useEffect(() => {
-    void load();
-    const timer = setInterval(load, 2000);
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    refresh();
+    const timer = setInterval(refresh, 2000);
+    document.addEventListener("visibilitychange", refresh);
 
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [load]);
 }

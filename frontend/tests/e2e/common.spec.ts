@@ -63,6 +63,13 @@ test("explicit parent report shows multiple tasks from a stopped generation", as
 test("manual report shows questions and multiple PRs without sending", async ({ page }) => {
   const desk = await mkdtemp(join(tmpdir(), "desk-common-"));
   const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
+  report.tasks[0].identity.parentThreadId = "01a2a575-9827-79e0-8e20-2ad4f7e182e0";
+  report.tasks[0].coverage = {
+    parentTasks: "unknown",
+    claims: "reported",
+    questions: "reported",
+    pullRequests: "incomplete",
+  };
   report.tasks[0].completion.target = "unknown";
   report.tasks[0].updatedAt = "2026-01-02T00:00:00Z";
   const other = structuredClone(report.tasks[0]);
@@ -80,6 +87,7 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
   ];
   report.tasks.push(other);
   const unknownTime = structuredClone(report.tasks[0]);
+  unknownTime.identity.parentThreadId = "example-parent";
   unknownTime.identity.taskId = "unknown-time";
   unknownTime.title = "時刻不明の調査";
   unknownTime.updatedAt = null;
@@ -91,7 +99,12 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     ...JSON.parse('{"__proto__":"prototype evidence","constructor":"constructor evidence"}'),
   };
   unknownTime.researchResult = unknownTime.completion.evidence.result;
-  unknownTime.coverage = { claims: "reported", questions: "reported", pullRequests: "incomplete" };
+  unknownTime.coverage = {
+    parentTasks: "unknown",
+    claims: "unavailable",
+    questions: "unavailable",
+    pullRequests: "incomplete",
+  };
   report.tasks.push(unknownTime);
   const input = join(desk, "report.json");
 
@@ -112,7 +125,9 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
       }),
     ]);
     const posts: string[] = [];
+    let stateRequests = 0;
     page.on("request", (request) => {
+      if (new URL(request.url()).pathname.endsWith("/state")) stateRequests++;
       if (request.method() === "POST") {
         posts.push(new URL(request.url()).pathname.split("/").at(-1) || "");
       }
@@ -129,6 +144,24 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     ]);
     await expect(card).toContainText("判断待ち");
     await expect(card.getByLabel("未読")).toBeVisible();
+    await expect(page.locator("footer")).toContainText("申告・質問の情報不足 1 件");
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    const beforeHidden = stateRequests;
+
+    await page.waitForTimeout(2200);
+
+    expect(stateRequests).toBe(beforeHidden);
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    await expect.poll(() => stateRequests).toBeGreaterThan(beforeHidden);
 
     await card.click();
     const detail = page.locator("#detail");
@@ -137,7 +170,10 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await expect(detail).toContainText("方法A");
     await expect(detail).toContainText("次の担当: 本人");
     await expect(detail).toContainText("回答は親のチャット");
-    await expect(detail).toContainText("example-parent");
+    await expect(detail.getByRole("link", { name: "Codexの親チャットを開く" })).toHaveAttribute(
+      "href",
+      "codex://threads/01a2a575-9827-79e0-8e20-2ad4f7e182e0",
+    );
     await expect(detail).toContainText("照合結果: 未確認");
     await expect(detail).toContainText("到達目標: 目標不明");
     await expect(detail.locator("time")).toHaveAttribute("datetime", "2026-01-02T00:00:00Z");
@@ -173,7 +209,8 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await expect(detail).toContainText("__proto__: prototype evidence");
     await expect(detail).toContainText("constructor: constructor evidence");
     await expect(detail).toContainText("情報不足: PRは未確認");
-    await expect(detail).not.toContainText("情報不足: 担当の申告は未確認");
+    await expect(detail.getByRole("link", { name: "Codexの親チャットを開く" })).toHaveCount(0);
+    await expect(detail).toContainText("情報不足: 担当の申告は未確認");
 
     await detail.getByRole("button", { name: "既読にする" }).click();
 
