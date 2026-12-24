@@ -1,17 +1,33 @@
 import { useEffect } from "react";
 
-export function useReportPolling(load: () => Promise<void>) {
+export function useReportPolling(load: () => Promise<number>) {
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") void load();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    let running = false;
+    const refresh = async () => {
+      if (running || stopped || document.visibilityState !== "visible") return;
+      clearTimeout(timer);
+      running = true;
+      const delay = await load();
+      running = false;
+      if (!stopped) {
+        timer = setTimeout(() => {
+          timer = undefined;
+          void refresh();
+        }, delay);
+      }
     };
-    refresh();
-    const timer = setInterval(refresh, 2000);
-    document.addEventListener("visibilitychange", refresh);
+    const onVisibility = () => {
+      if (!timer) void refresh();
+    };
+    void refresh();
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [load]);
 }

@@ -6,7 +6,8 @@ import { project } from "./common-report";
 import { columns, describe } from "./report";
 import { useReportPolling } from "./use-report-polling";
 
-type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+type Source = "file" | "crew";
+type Result<T> = { ok: true; value: T } | { ok: false; error: string; source?: Source };
 
 async function request<T>(path: string, data?: unknown): Promise<Result<T>> {
   try {
@@ -24,7 +25,7 @@ async function request<T>(path: string, data?: unknown): Promise<Result<T>> {
 
     return response.ok
       ? { ok: true, value }
-      : { ok: false, error: value.error || "処理できませんでした" };
+      : { ok: false, error: value.error || "処理できませんでした", source: value.source };
   } catch {
     return { ok: false, error: "画面との通信に失敗しました" };
   }
@@ -35,30 +36,45 @@ export function useReport() {
   const [selected, select] = useState<string | null>(null);
   const [failure, fail] = useState("");
   const [loadingError, setLoadingError] = useState("");
+  const [lastSuccess, setLastSuccess] = useState<Date | null>(null);
+  const [source, setSource] = useState<"file" | "crew" | null>(null);
   const { current: cache } = useRef({
     lastOpened: null as string | null,
     request: 0,
     applied: 0,
     serialized: "",
     positions: new Map<string, number>(),
+    delay: 2000,
   });
   const load = useCallback(async () => {
     const seq = ++cache.request;
-    const result = await request<{ commonReport: CommonReport; seen: Report["seen"] }>("state");
-    if (seq < cache.applied) return;
+    const result = await request<{
+      commonReport: CommonReport;
+      seen: Report["seen"];
+      source: "file" | "crew";
+    }>("state");
+    if (seq < cache.applied) return cache.delay;
     cache.applied = seq;
     if (!result.ok) {
+      if (result.source) {
+        cache.delay = result.source === "crew" ? 10000 : 2000;
+        setSource(result.source);
+      }
       setLoadingError(result.error);
 
-      return;
+      return cache.delay;
     }
+    cache.delay = result.value.source === "crew" ? 10000 : 2000;
+    setSource(result.value.source);
+    setLastSuccess(new Date());
     setLoadingError("");
     const next = { ...project(result.value.commonReport), seen: result.value.seen };
     const serialized = JSON.stringify(next);
-    if (serialized === cache.serialized) return;
+    if (serialized === cache.serialized) return cache.delay;
     cache.serialized = serialized;
     setState(next);
-    select((key) => (next.items.some((i) => i.key === key) ? key : null));
+
+    return cache.delay;
   }, [cache]);
 
   useReportPolling(load);
@@ -113,7 +129,10 @@ export function useReport() {
       .filter(Boolean)
       .sort()
       .at(-1),
-    failure: failure || loadingError,
+    failure,
+    loadingError,
+    lastSuccess,
+    source,
     open,
     close,
     nextUnread,

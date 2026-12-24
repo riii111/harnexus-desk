@@ -87,7 +87,9 @@ class CommonReportTest(unittest.TestCase):
         with db:
             db.execute("CREATE TABLE common_response_drafts(body TEXT)")
             db.execute("INSERT INTO common_response_drafts VALUES ('saved')")
-        self.assertEqual(set(self.state()), {"commonReport", "seen"})
+        state = self.state()
+        self.assertEqual(set(state), {"commonReport", "seen", "source"})
+        self.assertEqual(state["source"], "file")
         self.assertEqual(self.post("response-send", {}), 403)
         self.assertEqual(db.execute("SELECT body FROM common_response_drafts").fetchall(), [("saved",)])
 

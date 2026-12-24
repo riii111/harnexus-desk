@@ -18,6 +18,7 @@ import { PrGraph } from "../../features/pr-graph/graph";
 import { coverageMissing } from "../../features/report/common-report";
 import type { Row } from "../../features/report/report";
 import { reviewEntries } from "../../features/report/review";
+import { useDisplayedVersion } from "../../features/report/use-displayed-version";
 import { useReport } from "../../features/report/use-report";
 import { itemPrUrls } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
@@ -33,12 +34,17 @@ import "./detail.css";
 
 function App() {
   const snapshot = useReport();
-  const current = snapshot.items.find((r) => r.item.key === snapshot.selected);
+  const displayed = useDisplayedVersion(
+    snapshot.selected,
+    snapshot.items.find((r) => r.item.key === snapshot.selected),
+  );
+  const current = displayed.current;
   const theme = useTheme();
   const [view, setView] = useState<"board" | "review" | "map">("board");
   const [reviewSelected, setReviewSelected] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [query, setQuery] = useState("");
+  const [previousQuery, setPreviousQuery] = useState(query);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useLiveTheme(theme.name);
@@ -105,6 +111,14 @@ function App() {
   const availableReview = reviewVisible.filter((entry) => entry.section !== "done" || showDone);
   const activeReview =
     availableReview.find((entry) => entry.key === reviewSelected) ?? availableReview[0];
+  if (query !== previousQuery) {
+    setPreviousQuery(query);
+    if (reviewSelected && !availableReview.some((entry) => entry.key === reviewSelected)) {
+      setReviewSelected(activeReview?.key ?? null);
+    }
+  } else if (view === "review" && !reviewSelected && activeReview) {
+    setReviewSelected(activeReview.key);
+  }
   const reviewNavigable =
     !term && activeReview?.section === "attention"
       ? availableReview.filter((entry) => entry.section === "attention")
@@ -234,6 +248,13 @@ function App() {
             )}
           </div>
           {snapshot.failure && <p role="alert">{snapshot.failure}</p>}
+          {snapshot.loadingError && (
+            <p role="alert">
+              {snapshot.loadingError}。再試行中
+              {snapshot.lastSuccess && `（前回取得: ${snapshot.lastSuccess.toLocaleString()}）`}
+            </p>
+          )}
+          {snapshot.source === "file" && <small>ファイル入力</small>}
           {snapshot.state.warnings?.map((warning) => (
             <p role="alert" key={warning}>
               {warning}
@@ -413,7 +434,13 @@ function App() {
         )}
       </div>
       {current && view !== "review" && (
-        <Detail key={current.item.key} desk={snapshot} row={current} />
+        <Detail
+          key={current.item.key}
+          desk={snapshot}
+          row={current}
+          changed={displayed.changed}
+          showLatest={displayed.showLatest}
+        />
       )}
     </MotionConfig>
   );

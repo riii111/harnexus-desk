@@ -1,4 +1,5 @@
 import type { ReviewEntry } from "../../features/report/review";
+import { useDisplayedVersion } from "../../features/report/use-displayed-version";
 import type { Desk } from "../../features/report/use-report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
 import { Question, TaskEvidence } from "./detail";
@@ -34,7 +35,9 @@ export function Review({
   setSelected: (key: string | null) => void;
   clearQuery: () => void;
 }) {
-  const current = navigable.find((entry) => entry.key === selected) ?? navigable[0];
+  const latest = selected ? entries.find((entry) => entry.key === selected) : navigable[0];
+  const displayed = useDisplayedVersion(selected ?? latest?.key ?? null, latest);
+  const current = displayed.current;
   const index = navigable.findIndex((entry) => entry.key === current?.key);
 
   function select(entry: ReviewEntry) {
@@ -134,6 +137,14 @@ export function Review({
       <div className="review-detail" aria-label="レビュー詳細">
         {current ? (
           <>
+            {displayed.changed && (
+              <p className="update-notice">
+                {current.url ? `#${current.url.split("/").pop()} に` : ""}更新があります　
+                <button onClick={displayed.showLatest} disabled={!latest}>
+                  変更を見る
+                </button>
+              </p>
+            )}
             <div className="review-heading">
               <h2>
                 {current.url && (

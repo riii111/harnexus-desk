@@ -171,3 +171,130 @@ test("review prioritizes dependent questions and navigates only the search resul
     await rm(desk, { recursive: true, force: true });
   }
 });
+
+test("keeps the displayed version through updates, failure and recovery", async ({ page }) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-sync-"));
+  const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
+  const task = report.tasks[0];
+  task.nextActor = "person";
+  task.questions = [{ id: "q", recipient: "person", kind: "decision", text: "最初の質問" }];
+  task.pullRequests = [
+    {
+      url: "https://github.com/example/repo/pull/145",
+      title: "対象",
+      snapshot: { state: "OPEN", head: "first" },
+    },
+  ];
+  task.observations = [
+    {
+      url: task.pullRequests[0].url,
+      fixedChecks: { observedAt: "2026-12-24T01:00:00Z", data: { status: "success" } },
+    },
+  ];
+  const other = structuredClone(task);
+  other.identity.taskId = "other";
+  other.title = "別の対象";
+  other.questions[0].text = "最初の質問 別";
+  other.pullRequests[0].url = "https://github.com/example/repo/pull/146";
+  other.observations = [];
+  report.tasks.push(other);
+  const input = join(desk, "report.json");
+
+  await writeFile(input, JSON.stringify(report));
+  const server = spawn("../target/debug/harnexus-desk", [
+    "report",
+    "--desk",
+    desk,
+    "--input",
+    input,
+  ]);
+  const closed = once(server, "close");
+  try {
+    const address = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      closed.then(([code]) => {
+        throw new Error(`server exited ${code}`);
+      }),
+    ]);
+
+    await page.goto(address);
+    await page.getByRole("button", { name: "レビュー", exact: true }).click();
+    const detail = page.getByLabel("レビュー詳細");
+
+    await expect(detail).toContainText("最初の質問");
+    await expect(page.getByText("ファイル入力")).toBeVisible();
+
+    task.updatedAt = "2026-12-24T02:00:00Z";
+    task.observations[0].fixedChecks.observedAt = "2026-12-24T02:00:00Z";
+    const timestampResponse = page.waitForResponse(async (response) => {
+      if (!response.url().endsWith("/state") || !response.ok()) return false;
+      const value = await response.json();
+
+      return value.commonReport.tasks[0].updatedAt === task.updatedAt;
+    });
+
+    await writeFile(input, JSON.stringify(report));
+    await timestampResponse;
+
+    await expect(detail.locator("time")).toHaveAttribute("datetime", task.updatedAt);
+    await expect(detail.getByText(/更新があります/)).toHaveCount(0);
+
+    await detail.getByRole("button", { name: "案件を既読にする" }).click();
+
+    await expect(detail.getByRole("button", { name: "案件を既読にする" })).toHaveCount(0);
+
+    task.observations[0].fixedChecks.data.status = "failure";
+
+    await writeFile(input, JSON.stringify(report));
+
+    await expect(detail.getByText(/更新があります/)).toBeVisible();
+
+    await detail.getByRole("button", { name: "変更を見る" }).click();
+
+    await expect(detail.getByRole("button", { name: "案件を既読にする" })).toBeVisible();
+
+    await page.getByLabel("検索").fill("最初の質問");
+
+    task.questions[0].text = "２回目の質問";
+    task.pullRequests[0].snapshot.head = "second";
+
+    await writeFile(input, JSON.stringify(report));
+
+    await expect(detail.getByText(/更新があります/)).toBeVisible();
+    await expect(detail).toContainText("#145");
+    await expect(detail).toContainText("最初の質問");
+
+    await page.getByLabel("検索").fill("");
+
+    task.questions[0].text = "最新の質問";
+    task.pullRequests[0].snapshot.head = "third";
+
+    await writeFile(input, JSON.stringify(report));
+
+    await expect(page.getByLabel("PR一覧")).toContainText("最新の質問");
+    await expect(detail).toContainText("最初の質問");
+    await expect(detail.getByText(/更新があります/)).toHaveCount(1);
+
+    await detail.getByRole("button", { name: "案件を既読にする" }).click();
+
+    await expect(page.getByRole("alert").first()).toContainText("既読にできませんでした");
+
+    await detail.getByRole("button", { name: "変更を見る" }).click();
+
+    await expect(detail).toContainText("最新の質問");
+
+    await writeFile(input, "{");
+
+    await expect(page.getByRole("alert").filter({ hasText: "再試行中" })).toContainText("前回取得");
+    await expect(detail).toContainText("最新の質問");
+
+    await writeFile(input, JSON.stringify(report));
+
+    await expect(page.getByRole("alert").filter({ hasText: "再試行中" })).toHaveCount(0);
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) server.kill();
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});
