@@ -19,6 +19,7 @@ import { coverageMissing } from "../../features/report/common-report";
 import type { Row } from "../../features/report/report";
 import { reviewEntries } from "../../features/report/review";
 import { useDisplayedVersion } from "../../features/report/use-displayed-version";
+import { useDrafts } from "../../features/report/use-drafts";
 import { useReport } from "../../features/report/use-report";
 import { itemPrUrls } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
@@ -34,6 +35,8 @@ import "./detail.css";
 
 function App() {
   const snapshot = useReport();
+  const drafts = useDrafts();
+  const [showDrafts, setShowDrafts] = useState(false);
   const displayed = useDisplayedVersion(
     snapshot.selected,
     snapshot.items.find((r) => r.item.key === snapshot.selected),
@@ -231,6 +234,15 @@ function App() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setView("review");
+                setShowDrafts(true);
+              }}
+            >
+              下書き {drafts.drafts.filter((draft) => draft.text.trim()).length}
+            </Button>
             {view === "review" && (
               <Button variant="outline" onClick={() => setReviewSelected(null)}>
                 確認待ちのPR
@@ -248,6 +260,13 @@ function App() {
             )}
           </div>
           {snapshot.failure && <p role="alert">{snapshot.failure}</p>}
+          {drafts.error && <p role="alert">{drafts.error}</p>}
+          {drafts.unsaved > 0 && (
+            <p role="alert">
+              未保存の変更があります。画面を閉じずに再試行してください。
+              <button onClick={drafts.retry}>再試行</button>
+            </p>
+          )}
           {snapshot.loadingError && (
             <p role="alert">
               {snapshot.loadingError}。再試行中
@@ -271,6 +290,9 @@ function App() {
               selected={reviewSelected}
               setSelected={setReviewSelected}
               clearQuery={() => setQuery("")}
+              drafts={drafts}
+              showDrafts={showDrafts}
+              setShowDrafts={setShowDrafts}
             />
           ) : view === "map" ? (
             <PrGraph

@@ -1,0 +1,176 @@
+import { useRef, useState } from "react";
+
+import { difference, draftFor, type Draft, type Drafts } from "../../features/report/use-drafts";
+import type { CommonQuestion, Item } from "../../shared/api/report";
+
+export function DraftEditor({
+  drafts,
+  item,
+  url,
+  question,
+}: {
+  drafts: Drafts;
+  item: Item;
+  url?: string;
+  question: CommonQuestion | null;
+}) {
+  const initial = draftFor(item, url, question);
+  const draft =
+    drafts.drafts.find(
+      (entry) => entry.id === initial.id && (entry.text.trim() || entry.location.trim()),
+    ) || initial;
+  const changed = difference(draft, [item]);
+
+  return (
+    <div className="draft-editor">
+      {question?.options?.map((option) => (
+        <button
+          type="button"
+          key={option.text}
+          disabled={!drafts.ready}
+          onClick={() => drafts.save({ ...draft, text: option.text })}
+        >
+          {option.text} を選ぶ
+        </button>
+      ))}
+      {changed.length > 0 && <p role="status">旧版: {changed.join("・")}</p>}
+      <label>
+        {question ? "回答" : "追加指摘"}
+        <textarea
+          aria-label={question ? `回答: ${question.text}` : "追加指摘"}
+          value={draft.text}
+          disabled={!drafts.ready}
+          onChange={(event) => drafts.save({ ...draft, text: event.target.value })}
+        />
+      </label>
+      {!question && (
+        <label>
+          ファイル・行（任意）
+          <input
+            value={draft.location}
+            disabled={!drafts.ready}
+            onChange={(event) => drafts.save({ ...draft, location: event.target.value })}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
+export function DraftList({
+  drafts,
+  items,
+  onClose,
+}: {
+  drafts: Drafts;
+  items: Item[];
+  onClose: () => void;
+}) {
+  const [manual, setManual] = useState("");
+  const [notice, setNotice] = useState("");
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [editing, setEditing] = useState<string | null>(null);
+  const populated = drafts.drafts.filter((draft) => draft.text.trim() || draft.id === editing);
+  const groups = new Map<string, Draft[]>();
+  for (const draft of populated) {
+    const key = JSON.stringify([draft.parent, draft.generation]);
+    groups.set(key, [...(groups.get(key) || []), draft]);
+  }
+
+  async function copy(group: Draft[]) {
+    const result = await drafts.copy(group, items);
+    setManual(result.ok ? "" : result.text);
+    clearTimeout(noticeTimer.current);
+    setNotice(
+      result.ok
+        ? "コピーしました"
+        : "コピーまたは記録に失敗しました。本文を選択してコピーできます。",
+    );
+    if (result.ok) noticeTimer.current = setTimeout(() => setNotice(""), 3000);
+  }
+
+  return (
+    <div className="review-detail draft-list" aria-label="下書き一覧">
+      <div className="review-heading">
+        <h2>親チャットへの申し送り</h2>
+        <button onClick={onClose}>確認に戻る</button>
+      </div>
+      <div className="review-body">
+        {notice && <p role="status">{notice}</p>}
+        {manual && (
+          <label>
+            コピー用の本文
+            <textarea aria-label="コピー用の本文" readOnly value={manual} />
+          </label>
+        )}
+        {!populated.length && <p>下書きはありません。</p>}
+        {[...groups].map(([key, group]) => (
+          <section key={key}>
+            <h3>
+              親: {group[0].parent} · 世代: {group[0].generation}
+            </h3>
+            {group.map((draft) => (
+              <article className="draft-card" key={draft.id}>
+                <strong>
+                  {draft.title}
+                  {draft.url && ` · #${draft.url.split("/").pop()}`}
+                </strong>
+                <button
+                  onClick={() => {
+                    setNotice("");
+                    setEditing(editing === draft.id ? null : draft.id);
+                  }}
+                >
+                  {editing === draft.id ? "編集を閉じる" : "編集"}
+                </button>
+                {draft.question && <p>質問: {draft.question.text}</p>}
+                {difference(draft, items).map((change) => (
+                  <p key={change}>旧版: {change}</p>
+                ))}
+                {draft.copiedAt && <p>コピー: {new Date(draft.copiedAt).toLocaleString()}</p>}
+                {editing === draft.id ? (
+                  <>
+                    <label>
+                      本文
+                      <textarea
+                        aria-label={`${draft.title} の本文`}
+                        value={draft.text}
+                        onChange={(event) =>
+                          drafts.save({ ...draft, text: event.target.value }, true)
+                        }
+                      />
+                    </label>
+                    <label>
+                      ファイル・行（任意）
+                      <input
+                        value={draft.location}
+                        onChange={(event) =>
+                          drafts.save({ ...draft, location: event.target.value }, true)
+                        }
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <p className="draft-text">{draft.text}</p>
+                    {draft.location && <p>{draft.location}</p>}
+                  </>
+                )}
+                <button onClick={() => drafts.remove(draft.id)}>削除</button>
+                {draft.copiedAt && <button onClick={() => void copy([draft])}>再コピー</button>}
+              </article>
+            ))}
+            <button
+              disabled={!group.some((draft) => draft.text.trim() && !draft.copiedAt)}
+              onClick={() =>
+                void copy(group.filter((draft) => draft.text.trim() && !draft.copiedAt))
+              }
+            >
+              {group.filter((draft) => draft.text.trim() && !draft.copiedAt).length}件まとめてコピー
+            </button>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

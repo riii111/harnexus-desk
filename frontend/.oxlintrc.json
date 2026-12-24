@@ -58,6 +58,7 @@
         "src/shared/hooks/use-key-down.ts",
         "src/shared/hooks/use-dom.ts",
         "src/features/report/use-report-polling.ts",
+        "src/features/report/use-drafts.ts",
         "src/features/pr-graph/use-graph-width.ts",
         "src/pages/report/use-live-theme.ts"
       ],

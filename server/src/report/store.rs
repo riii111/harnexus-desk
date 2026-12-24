@@ -39,10 +39,52 @@ fn connect(desk: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(10))?;
     db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS common_seen (target TEXT PRIMARY KEY, revision TEXT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS common_seen (target TEXT PRIMARY KEY, revision TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS review_drafts (id TEXT PRIMARY KEY, data TEXT NOT NULL);",
     )?;
 
     Ok(db)
+}
+
+pub(super) fn drafts(desk: &Path) -> Result<Vec<Value>> {
+    let db = connect(desk)?;
+    let mut query = db.prepare("SELECT data FROM review_drafts ORDER BY id")?;
+    let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+    rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+}
+
+pub(super) fn save_draft(desk: &Path, id: &str, data: &Value) -> Result<()> {
+    let db = connect(desk)?;
+    db.execute(
+        "INSERT INTO review_drafts VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+        params![id, data.to_string()],
+    )?;
+
+    Ok(())
+}
+
+pub(super) fn delete_draft(desk: &Path, id: &str) -> Result<()> {
+    let db = connect(desk)?;
+    db.execute("DELETE FROM review_drafts WHERE id=?", [id])?;
+
+    Ok(())
+}
+
+pub(super) fn copied(desk: &Path, drafts: &[Value], time: &str) -> Result<()> {
+    let mut db = connect(desk)?;
+    let tx = db.transaction()?;
+    for draft in drafts {
+        let id = draft["id"].as_str().context("missing draft id")?;
+        let mut updated = draft.clone();
+        updated["copiedAt"] = json!(time);
+        tx.execute(
+            "UPDATE review_drafts SET data=? WHERE id=? AND data=?",
+            params![updated.to_string(), id, draft.to_string()],
+        )?;
+    }
+    tx.commit()?;
+
+    Ok(())
 }
 
 pub(super) fn seen(desk: &Path, report: &Value) -> Result<Vec<Value>> {

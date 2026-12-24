@@ -1,8 +1,10 @@
 import type { ReviewEntry } from "../../features/report/review";
 import { useDisplayedVersion } from "../../features/report/use-displayed-version";
+import type { Drafts } from "../../features/report/use-drafts";
 import type { Desk } from "../../features/report/use-report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
 import { Question, TaskEvidence } from "./detail";
+import { DraftEditor, DraftList } from "./drafts";
 import { External } from "./text";
 
 const labels = {
@@ -24,6 +26,9 @@ export function Review({
   selected,
   setSelected,
   clearQuery,
+  drafts,
+  showDrafts,
+  setShowDrafts,
 }: {
   desk: Desk;
   entries: ReviewEntry[];
@@ -34,6 +39,9 @@ export function Review({
   selected: string | null;
   setSelected: (key: string | null) => void;
   clearQuery: () => void;
+  drafts: Drafts;
+  showDrafts: boolean;
+  setShowDrafts: (value: boolean) => void;
 }) {
   const latest = selected ? entries.find((entry) => entry.key === selected) : navigable[0];
   const displayed = useDisplayedVersion(selected ?? latest?.key ?? null, latest);
@@ -75,6 +83,9 @@ export function Review({
       if (url?.origin === "https://github.com" && !url.username && !url.password) {
         window.open(current.url + "/files", "_blank", "noopener,noreferrer");
       }
+    }
+    if (event.key.toLowerCase() === "c" && !showDrafts) {
+      document.querySelector<HTMLTextAreaElement>('[aria-label="追加指摘"]')?.focus();
     }
   });
 
@@ -134,106 +145,130 @@ export function Review({
         })}
         {!visible.length && <p className="blank">該当なし</p>}
       </div>
-      <div className="review-detail" aria-label="レビュー詳細">
-        {current ? (
-          <>
-            {displayed.changed && (
-              <p className="update-notice">
-                {current.url ? `#${current.url.split("/").pop()} に` : ""}更新があります　
-                <button onClick={displayed.showLatest} disabled={!latest}>
-                  変更を見る
-                </button>
-              </p>
-            )}
-            <div className="review-heading">
-              <h2>
-                {current.url && (
-                  <External href={current.url}>#{current.url.split("/").pop()} ↗ </External>
-                )}
-                {current.title}
-              </h2>
-              <span>
-                {index + 1} / {navigable.length}
-              </span>
-              <button onClick={() => move(-1)} aria-label="前の対象">
-                ‹
-              </button>
-              <button onClick={() => move(1)} aria-label="次の対象">
-                ›
-              </button>
-            </div>
-            <div className="review-body">
-              {current.rows.map((row) => {
-                const primary =
-                  !current.url || row.item.pullRequests[0]?.url.toLowerCase() === current.key;
-
-                return (
-                  <section key={row.item.key}>
-                    {current.rows.length > 1 && <h3>{row.item.title}</h3>}
-                    {primary
-                      ? row.item.questions.map((question) => (
-                          <Question key={question.id} question={question} />
-                        ))
-                      : row.item.questions.length > 0 && (
-                          <p>
-                            共通の質問は{" "}
-                            <button
-                              className="review-link"
-                              onClick={() => {
-                                clearQuery();
-                                setSelected(row.item.pullRequests[0].url.toLowerCase());
-                              }}
-                            >
-                              #{row.item.pullRequests[0].url.split("/").pop()}
-                            </button>{" "}
-                            に表示しています。
-                          </p>
-                        )}
-                    {row.summary && !row.item.questions.length && <p>{row.summary}</p>}
-                    {row.unread && (
-                      <button className="review-link" onClick={() => desk.markRead(row.item)}>
-                        案件を既読にする
-                      </button>
-                    )}
-                  </section>
-                );
-              })}
-              {current.dependents.length > 0 && (
-                <section>
-                  <h3>このPRを待つ後続</h3>
-                  <ul>
-                    {current.dependents.map((pr) => (
-                      <li key={pr.url}>
-                        <External href={pr.url}>
-                          #{pr.url.split("/").pop()} {pr.title || pr.branches?.title}
-                        </External>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              {current.url && (
-                <p>
-                  <External href={current.url + "/files"}>差分を見る ↗</External>
+      {showDrafts ? (
+        <DraftList drafts={drafts} items={desk.state.items} onClose={() => setShowDrafts(false)} />
+      ) : (
+        <div className="review-detail" aria-label="レビュー詳細">
+          {current ? (
+            <>
+              {displayed.changed && (
+                <p className="update-notice">
+                  {current.url ? `#${current.url.split("/").pop()} に` : ""}更新があります　
+                  <button onClick={displayed.showLatest} disabled={!latest}>
+                    変更を見る
+                  </button>
                 </p>
               )}
-              {current.rows.map((row) => (
-                <TaskEvidence
-                  key={row.item.key}
-                  row={row}
-                  label={`担当の報告・検証結果 ${current.rows.length > 1 ? `（${row.item.title}）` : ""}`}
-                />
-              ))}
-            </div>
-            <div className="review-actions">
-              <button onClick={() => move(1)}>保留して次へ</button>
-              <small>J / K: 前後　D: 差分　/: 検索</small>
-            </div>
-          </>
-        ) : (
-          <p className="blank">対象を選んでください</p>
-        )}
-      </div>
+              <div className="review-heading">
+                <h2>
+                  {current.url && (
+                    <External href={current.url}>#{current.url.split("/").pop()} ↗ </External>
+                  )}
+                  {current.title}
+                </h2>
+                <span>
+                  {index + 1} / {navigable.length}
+                </span>
+                <button onClick={() => move(-1)} aria-label="前の対象">
+                  ‹
+                </button>
+                <button onClick={() => move(1)} aria-label="次の対象">
+                  ›
+                </button>
+              </div>
+              <div className="review-body">
+                {current.rows.map((row) => {
+                  const primary =
+                    !current.url || row.item.pullRequests[0]?.url.toLowerCase() === current.key;
+
+                  return (
+                    <section key={row.item.key}>
+                      {current.rows.length > 1 && <h3>{row.item.title}</h3>}
+                      {primary
+                        ? row.item.questions.map((question) => (
+                            <div key={question.id}>
+                              <Question question={question} />
+                              <DraftEditor
+                                drafts={drafts}
+                                item={row.item}
+                                url={current.url}
+                                question={question}
+                              />
+                            </div>
+                          ))
+                        : row.item.questions.length > 0 && (
+                            <p>
+                              共通の質問は{" "}
+                              <button
+                                className="review-link"
+                                onClick={() => {
+                                  clearQuery();
+                                  setSelected(row.item.pullRequests[0].url.toLowerCase());
+                                }}
+                              >
+                                #{row.item.pullRequests[0].url.split("/").pop()}
+                              </button>{" "}
+                              に表示しています。
+                            </p>
+                          )}
+                      {row.summary && !row.item.questions.length && <p>{row.summary}</p>}
+                      {row.unread && (
+                        <button className="review-link" onClick={() => desk.markRead(row.item)}>
+                          案件を既読にする
+                        </button>
+                      )}
+                    </section>
+                  );
+                })}
+                {current.dependents.length > 0 && (
+                  <section>
+                    <h3>このPRを待つ後続</h3>
+                    <ul>
+                      {current.dependents.map((pr) => (
+                        <li key={pr.url}>
+                          <External href={pr.url}>
+                            #{pr.url.split("/").pop()} {pr.title || pr.branches?.title}
+                          </External>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {current.url && (
+                  <p>
+                    <External href={current.url + "/files"}>差分を見る ↗</External>
+                  </p>
+                )}
+                {current.rows.map((row) => (
+                  <section key={`comment-${row.item.key}`}>
+                    {current.rows.length > 1 && <h3>{row.item.title}への追加指摘</h3>}
+                    <DraftEditor
+                      drafts={drafts}
+                      item={row.item}
+                      url={current.url}
+                      question={null}
+                    />
+                  </section>
+                ))}
+                {current.rows.map((row) => (
+                  <TaskEvidence
+                    key={row.item.key}
+                    row={row}
+                    label={`担当の報告・検証結果 ${current.rows.length > 1 ? `（${row.item.title}）` : ""}`}
+                  />
+                ))}
+              </div>
+              <div className="review-actions">
+                <button onClick={() => move(1)}>保留して次へ</button>
+                <button onClick={() => move(1)}>追加して次へ</button>
+                <small>J / K: 前後　D: 差分　C: 指摘　/: 検索</small>
+              </div>
+            </>
+          ) : (
+            <p className="blank">対象を選んでください</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }
