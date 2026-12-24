@@ -64,6 +64,12 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
   const desk = await mkdtemp(join(tmpdir(), "desk-common-"));
   const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
   report.tasks[0].identity.parentThreadId = "01a2a575-9827-79e0-8e20-2ad4f7e182e0";
+  report.tasks[0].coverage = {
+    parentTasks: "unknown",
+    claims: "reported",
+    questions: "reported",
+    pullRequests: "incomplete",
+  };
   report.tasks[0].completion.target = "unknown";
   report.tasks[0].updatedAt = "2026-01-02T00:00:00Z";
   const other = structuredClone(report.tasks[0]);
@@ -93,7 +99,12 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     ...JSON.parse('{"__proto__":"prototype evidence","constructor":"constructor evidence"}'),
   };
   unknownTime.researchResult = unknownTime.completion.evidence.result;
-  unknownTime.coverage = { claims: "reported", questions: "reported", pullRequests: "incomplete" };
+  unknownTime.coverage = {
+    parentTasks: "unknown",
+    claims: "unavailable",
+    questions: "unavailable",
+    pullRequests: "incomplete",
+  };
   report.tasks.push(unknownTime);
   const input = join(desk, "report.json");
 
@@ -133,7 +144,7 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     ]);
     await expect(card).toContainText("判断待ち");
     await expect(card.getByLabel("未読")).toBeVisible();
-    await expect(page.locator("footer")).toContainText("情報不足 1 件");
+    await expect(page.locator("footer")).toContainText("申告・質問の情報不足 1 件");
 
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
@@ -199,7 +210,7 @@ test("manual report shows questions and multiple PRs without sending", async ({ 
     await expect(detail).toContainText("constructor: constructor evidence");
     await expect(detail).toContainText("情報不足: PRは未確認");
     await expect(detail.getByRole("link", { name: "Codexの親チャットを開く" })).toHaveCount(0);
-    await expect(detail).not.toContainText("情報不足: 担当の申告は未確認");
+    await expect(detail).toContainText("情報不足: 担当の申告は未確認");
 
     await detail.getByRole("button", { name: "既読にする" }).click();
 

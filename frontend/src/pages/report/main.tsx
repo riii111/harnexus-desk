@@ -14,6 +14,7 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { PrGraph } from "../../features/pr-graph/graph";
+import { coverageMissing } from "../../features/report/common-report";
 import type { Row } from "../../features/report/report";
 import { useReport } from "../../features/report/use-report";
 import { itemPrUrls } from "../../shared/api/report";
@@ -289,12 +290,10 @@ function App() {
             要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
           </span>
           <span>
-            情報不足{" "}
+            申告・質問の情報不足{" "}
             {
               visible.filter(({ item }) =>
-                Object.values(item.coverage || {}).some(
-                  (value) => !["complete", "observed", "reported"].includes(value),
-                ),
+                [item.coverage?.claims, item.coverage?.questions].some(coverageMissing),
               ).length
             }{" "}
             件

@@ -281,12 +281,14 @@ test("missing claims stay with the coordinator while real refusals and questions
       { ...missing, blocker: "起動拒否の履歴あり。完了申告と根拠は未記録" },
       { ...missing, questions: [{ id: "q", recipient: "person", kind: "decision", text: "選ぶ" }] },
       { ...task, nextActor: "worker", blocker: "担当が停止" },
+      { ...task, nextActor: "coordinator", blocker: "統括役が確認" },
+      { ...task, nextActor: "unknown", blocker: "担当が停止" },
     ],
   });
 
   assert.deepEqual(
     state.items.map((item) => describe(state, item).column),
-    ["work", "work", "self", "self", "self"],
+    ["work", "work", "self", "self", "work", "work", "self"],
   );
   assert.match(state.items[0].report, /担当の申告は未確認/);
 });

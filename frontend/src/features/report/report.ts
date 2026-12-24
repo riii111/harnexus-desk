@@ -53,7 +53,6 @@ export function describe(state: Report, item: Item, relations = prGraphRelations
   function classify(): [string, string, boolean] {
     if (decision) return ["self", "判断待ち", false];
     if (personal.length) return ["self", "操作依頼", false];
-    if (blocker) return ["self", "要確認", true];
     if (active || questions.length) return ["work", "進行中", false];
     if (openWaiting) return ["self", "Open待ち", false];
     if (nextActor === "person") return ["self", "操作依頼", false];

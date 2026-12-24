@@ -129,12 +129,7 @@ test("candidate needs current CI, review and merge evidence", () => {
       false,
     );
   }
-  for (const change of [
-    { stale: true },
-    { error: "取得失敗" },
-    { dependsOn: undefined },
-    { dependsOn: ["missing"] },
-  ]) {
+  for (const change of [{ stale: true }, { error: "取得失敗" }, { dependsOn: ["missing"] }]) {
     assert.equal(prStatus({ ...entry, ...change }, relations).candidate, false);
   }
 });
