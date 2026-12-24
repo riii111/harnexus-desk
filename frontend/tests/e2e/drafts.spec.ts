@@ -221,6 +221,30 @@ test("persists drafts, isolates parents, and copies only the selected version", 
     await writeFile(input, JSON.stringify(report));
 
     await expect(page.getByLabel("下書き一覧")).toContainText("対象が報告から消えました");
+
+    await page
+      .locator(".draft-card")
+      .filter({ hasText: "案件 0" })
+      .getByRole("button", { name: "編集", exact: true })
+      .click();
+    const orphan = page.getByLabel("案件 0 の本文");
+
+    await orphan.fill("");
+
+    await expect(orphan).toBeVisible();
+
+    await orphan.fill("報告外で書き直した回答");
+    await groups
+      .filter({ hasText: "親: parent ·" })
+      .getByRole("button", { name: "1件まとめてコピー" })
+      .click();
+
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("報告外で書き直した回答");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+      "確認したコミット: new-head",
+    );
   } finally {
     if (server.exitCode === null && server.signalCode === null) server.kill();
     await closed;

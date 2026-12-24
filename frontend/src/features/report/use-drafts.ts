@@ -151,9 +151,17 @@ export function useDrafts() {
     retry();
   }
 
-  function save(draft: Draft) {
+  function save(draft: Draft, keepEmpty = false) {
     if (!draft.text.trim() && !draft.location.trim()) {
-      remove(draft.id);
+      if (keepEmpty) {
+        replace([
+          ...current.current.filter((entry) => entry.id !== draft.id),
+          { ...draft, copiedAt: null },
+        ]);
+        enqueue(draft.id, "delete-draft", { id: draft.id });
+      } else {
+        remove(draft.id);
+      }
 
       return;
     }

@@ -15,7 +15,10 @@ export function DraftEditor({
   question: CommonQuestion | null;
 }) {
   const initial = draftFor(item, url, question);
-  const draft = drafts.drafts.find((entry) => entry.id === initial.id) || initial;
+  const draft =
+    drafts.drafts.find(
+      (entry) => entry.id === initial.id && (entry.text.trim() || entry.location.trim()),
+    ) || initial;
   const changed = difference(draft, [item]);
 
   return (
@@ -132,7 +135,9 @@ export function DraftList({
                       <textarea
                         aria-label={`${draft.title} の本文`}
                         value={draft.text}
-                        onChange={(event) => drafts.save({ ...draft, text: event.target.value })}
+                        onChange={(event) =>
+                          drafts.save({ ...draft, text: event.target.value }, true)
+                        }
                       />
                     </label>
                     <label>
@@ -140,7 +145,7 @@ export function DraftList({
                       <input
                         value={draft.location}
                         onChange={(event) =>
-                          drafts.save({ ...draft, location: event.target.value })
+                          drafts.save({ ...draft, location: event.target.value }, true)
                         }
                       />
                     </label>
