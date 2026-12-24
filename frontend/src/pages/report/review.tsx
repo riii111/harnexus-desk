@@ -1,4 +1,10 @@
 import type { ReviewEntry } from "../../features/report/review";
+import {
+  changes,
+  compareUrl,
+  snapshots,
+  type Baselines,
+} from "../../features/report/use-baselines";
 import { useDisplayedVersion } from "../../features/report/use-displayed-version";
 import type { Drafts } from "../../features/report/use-drafts";
 import type { Desk } from "../../features/report/use-report";
@@ -18,6 +24,7 @@ const labels = {
 
 export function Review({
   desk,
+  baselines,
   entries,
   visible,
   navigable,
@@ -31,6 +38,7 @@ export function Review({
   setShowDrafts,
 }: {
   desk: Desk;
+  baselines: Baselines;
   entries: ReviewEntry[];
   visible: ReviewEntry[];
   navigable: ReviewEntry[];
@@ -46,6 +54,16 @@ export function Review({
   const latest = selected ? entries.find((entry) => entry.key === selected) : navigable[0];
   const displayed = useDisplayedVersion(selected ?? latest?.key ?? null, latest);
   const current = displayed.current;
+  const versions = current?.url
+    ? snapshots(
+        current.rows.map((row) => row.item),
+        current.url,
+      )
+    : [];
+  const previous = versions.map((value) =>
+    baselines.baselines.find((entry) => entry.id === value.id),
+  );
+  const diff = current?.url ? compareUrl(current.url, previous[0]?.head, versions[0]?.head) : "";
   const index = navigable.findIndex((entry) => entry.key === current?.key);
 
   function select(entry: ReviewEntry) {
@@ -81,7 +99,7 @@ export function Review({
     if (event.key.toLowerCase() === "d" && current?.url) {
       const url = URL.parse(current.url);
       if (url?.origin === "https://github.com" && !url.username && !url.password) {
-        window.open(current.url + "/files", "_blank", "noopener,noreferrer");
+        window.open(diff, "_blank", "noopener,noreferrer");
       }
     }
     if (event.key.toLowerCase() === "c" && !showDrafts) {
@@ -115,7 +133,18 @@ export function Review({
               <span className={`badge review-badge ${entry.section}`}>
                 {entry.section === "unknown" ? "PR未確認" : entry.label}
               </span>
-              {entry.rows.some((row) => row.unread) && (
+              {(entry.url
+                ? snapshots(
+                    entry.rows.map((row) => row.item),
+                    entry.url,
+                  ).some((version) => {
+                    const baseline = baselines.baselines.find((value) => value.id === version.id);
+
+                    return baseline
+                      ? changes(baseline, version).length > 0
+                      : entry.rows.some((row) => row.unread);
+                  })
+                : entry.rows.some((row) => row.unread)) && (
                 <span className="review-unread" aria-label="未読">
                   ●
                 </span>
@@ -177,6 +206,24 @@ export function Review({
                 </button>
               </div>
               <div className="review-body">
+                {baselines.error && <p role="alert">{baselines.error}</p>}
+                {versions.map((version, i) => (
+                  <section key={version.id}>
+                    <h3>前回の確認からの変化</h3>
+                    {!previous[i] ? (
+                      <p>初回の確認です。</p>
+                    ) : changes(previous[i], version).length ? (
+                      changes(previous[i], version).map((change) => <p key={change}>{change}</p>)
+                    ) : (
+                      <p>比較できる項目に変化はありません。</p>
+                    )}
+                    <p>
+                      現在のコミット: {version.head || "不明"} · CI: {version.ci || "不明"} ·
+                      レビュー: {version.reviewDecision || "不明"} · 未解決:{" "}
+                      {version.unresolvedThreads ?? "不明"}
+                    </p>
+                  </section>
+                ))}
                 {current.rows.map((row) => {
                   const primary =
                     !current.url || row.item.pullRequests[0]?.url.toLowerCase() === current.key;
@@ -213,7 +260,16 @@ export function Review({
                           )}
                       {row.summary && !row.item.questions.length && <p>{row.summary}</p>}
                       {row.unread && (
-                        <button className="review-link" onClick={() => desk.markRead(row.item)}>
+                        <button
+                          className="review-link"
+                          disabled={!baselines.ready}
+                          onClick={async () => {
+                            const values = row.item.pullRequests.flatMap((pull) =>
+                              snapshots([row.item], pull.url),
+                            );
+                            if (await desk.markRead(row.item, values)) baselines.apply(values);
+                          }}
+                        >
                           案件を既読にする
                         </button>
                       )}
@@ -236,12 +292,28 @@ export function Review({
                 )}
                 {current.url && (
                   <p>
-                    <External href={current.url + "/files"}>差分を見る ↗</External>
+                    <External href={diff}>前回からの差分を見る ↗</External>
                   </p>
                 )}
                 {current.rows.map((row) => (
                   <section key={`comment-${row.item.key}`}>
                     {current.rows.length > 1 && <h3>{row.item.title}への追加指摘</h3>}
+                    {baselines.comments
+                      .filter(
+                        (comment) =>
+                          comment.parent === row.item.identity.parentThreadId &&
+                          comment.generation === row.item.identity.generation &&
+                          comment.task === row.item.identity.taskId &&
+                          comment.url.toLowerCase() === current.url?.toLowerCase(),
+                      )
+                      .map((comment) => (
+                        <div key={comment.id}>
+                          <h3>前回コピーした指摘</h3>
+                          <p>{comment.text}</p>
+                          {comment.location && <p>{comment.location}</p>}
+                          <p>確認したコミット: {comment.head || "不明"}</p>
+                        </div>
+                      ))}
                     <DraftEditor
                       drafts={drafts}
                       item={row.item}
@@ -260,7 +332,22 @@ export function Review({
               </div>
               <div className="review-actions">
                 <button onClick={() => move(1)}>保留して次へ</button>
-                <button onClick={() => move(1)}>追加して次へ</button>
+                <button
+                  disabled={!baselines.ready}
+                  onClick={async () => {
+                    await baselines.save(versions);
+                  }}
+                >
+                  確認済み
+                </button>
+                <button
+                  disabled={!baselines.ready}
+                  onClick={async () => {
+                    if (await baselines.save(versions)) move(1);
+                  }}
+                >
+                  追加して次へ
+                </button>
                 <small>J / K: 前後　D: 差分　C: 指摘　/: 検索</small>
               </div>
             </>

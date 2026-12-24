@@ -162,7 +162,7 @@ test("review prioritizes dependent questions and navigates only the search resul
 
     await expect
       .poll(() => page.evaluate(() => sessionStorage.getItem("opened-diff")))
-      .toBe(`${url(143)}/files`);
+      .toBe(url(143));
     expect(posts).toEqual([]);
   } finally {
     if (server.exitCode === null && server.signalCode === null) server.kill();
@@ -291,6 +291,98 @@ test("keeps the displayed version through updates, failure and recovery", async 
     await writeFile(input, JSON.stringify(report));
 
     await expect(page.getByRole("alert").filter({ hasText: "再試行中" })).toHaveCount(0);
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) server.kill();
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});
+
+test("compares the last confirmed PR version after two updates without reading its sibling", async ({
+  page,
+}) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-baseline-"));
+  const report = JSON.parse(await readFile("../tests/fixtures/common-report/report.json", "utf8"));
+  const task = report.tasks[0];
+  const url = (n: number) => `https://github.com/example/repo/pull/${n}`;
+  const head = (n: string) => n.repeat(40);
+  task.pullRequests = [145, 146].map((n) => ({
+    url: url(n),
+    title: `PR ${n}`,
+    snapshot: { state: "OPEN", head: head("a"), ci: "CI失敗" },
+  }));
+  const input = join(desk, "report.json");
+
+  await writeFile(input, JSON.stringify(report));
+  const server = spawn("../target/debug/harnexus-desk", [
+    "report",
+    "--desk",
+    desk,
+    "--input",
+    input,
+  ]);
+  const closed = once(server, "close");
+  try {
+    const address = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      closed.then(() => {
+        throw new Error("server exited");
+      }),
+    ]);
+
+    await page.goto(address);
+    await page.getByRole("button", { name: "レビュー", exact: true }).click();
+    const list = page.getByLabel("PR一覧");
+    const detail = page.getByLabel("レビュー詳細");
+
+    await expect(detail).toContainText("初回の確認です");
+
+    await detail.getByRole("button", { name: "確認済み", exact: true }).click();
+
+    await expect(
+      list.locator(".review-row").filter({ hasText: "#145" }).getByLabel("未読"),
+    ).toHaveCount(0);
+    await expect(
+      list.locator(".review-row").filter({ hasText: "#146" }).getByLabel("未読"),
+    ).toBeVisible();
+
+    task.pullRequests[0].snapshot.head = head("b");
+
+    await writeFile(input, JSON.stringify(report));
+
+    await expect(detail.getByText(/更新があります/)).toBeVisible();
+
+    task.pullRequests[0].snapshot.head = head("c");
+    task.pullRequests[0].snapshot.ci = "CI成功";
+
+    const latestResponse = page.waitForResponse(async (response) => {
+      if (!response.url().endsWith("/state") || !response.ok()) return false;
+
+      return (
+        (await response.json()).commonReport.tasks[0].pullRequests[0].snapshot.head === head("c")
+      );
+    });
+
+    await writeFile(input, JSON.stringify(report));
+    await latestResponse;
+
+    await detail.getByRole("button", { name: "変更を見る" }).click();
+
+    await expect(detail).toContainText(`${head("a")} → ${head("c")}`);
+    await expect(detail).toContainText("CI失敗 → CI成功");
+    await expect(detail.getByRole("link", { name: "前回からの差分を見る" })).toHaveAttribute(
+      "href",
+      `https://github.com/example/repo/compare/${head("a")}..${head("c")}`,
+    );
+
+    await page.reload();
+    await page.getByRole("button", { name: "レビュー", exact: true }).click();
+
+    await expect(detail).toContainText(`${head("a")} → ${head("c")}`);
+    await expect(
+      list.locator(".review-row").filter({ hasText: "#146" }).getByLabel("未読"),
+    ).toBeVisible();
   } finally {
     if (server.exitCode === null && server.signalCode === null) server.kill();
     await closed;
