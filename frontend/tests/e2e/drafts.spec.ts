@@ -59,8 +59,45 @@ test("persists drafts, isolates parents, and copies only the selected version", 
     await context.grantPermissions(["clipboard-read", "clipboard-write"], {
       origin: new URL(address).origin,
     });
+    let releaseDrafts = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseDrafts = resolve;
+    });
+
+    await page.route("**/drafts", async (route) => {
+      await gate;
+
+      await route.continue();
+    });
     await page.goto(address);
     await page.getByRole("button", { name: "レビュー", exact: true }).click();
+
+    await expect(page.getByRole("button", { name: "選択 を選ぶ" })).toBeDisabled();
+
+    releaseDrafts();
+
+    await expect(page.getByRole("button", { name: "選択 を選ぶ" })).toBeEnabled();
+
+    await page.unroute("**/drafts");
+    let failOnce = true;
+
+    await page.route("**/draft", async (route) => {
+      if (failOnce) {
+        failOnce = false;
+
+        await route.fulfill({ status: 503 });
+      } else {
+        await route.continue();
+      }
+    });
+    await page.getByLabel("回答: 質問 0").fill("保存失敗");
+
+    await expect(page.getByRole("alert").filter({ hasText: "未保存の変更" })).toBeVisible();
+
+    await page.getByRole("button", { name: "再試行" }).click();
+
+    await expect(page.getByRole("alert").filter({ hasText: "未保存の変更" })).toHaveCount(0);
+
     for (let index = 0; index < 4; index++) {
       await page.getByLabel(`回答: 質問 ${index}`).fill(`回答 ${index}`);
       if (index < 3) await page.getByRole("button", { name: "追加して次へ" }).click();
@@ -118,6 +155,9 @@ test("persists drafts, isolates parents, and copies only the selected version", 
       .click();
 
     await expect(page.getByRole("status").filter({ hasText: "コピーしました" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "コピーしました" })).toHaveCount(0, {
+      timeout: 5000,
+    });
 
     const copied = await page.evaluate(() => navigator.clipboard.readText());
 
@@ -150,11 +190,31 @@ test("persists drafts, isolates parents, and copies only the selected version", 
       .filter({ hasText: "親: parent ·" })
       .getByRole("button", { name: "1件まとめてコピー" })
       .click();
+
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("old-head → new-head");
+
     const changed = await page.evaluate(() => navigator.clipboard.readText());
 
     expect(changed).toContain("old-head → new-head");
     expect(changed).toContain("変更された質問");
     expect(changed).not.toContain("回答 1");
+
+    await page.getByLabel("案件 0 の本文").fill("");
+    await page.getByRole("button", { name: "確認に戻る" }).click();
+    await page.getByLabel("レビュー詳細").getByRole("button", { name: "変更を見る" }).click();
+    await page.getByLabel("回答: 変更された質問").fill("新版への回答");
+
+    await expect
+      .poll(async () => {
+        const result = await (await page.request.get(`${address}drafts`)).json();
+
+        return result.drafts.find((draft: { text: string }) => draft.text === "新版への回答")?.head;
+      })
+      .toBe("new-head");
+
+    await page.getByRole("button", { name: /下書き 4/ }).click();
 
     report.tasks = report.tasks.slice(1);
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { difference, draftFor, type Draft, type Drafts } from "../../features/report/use-drafts";
 import type { CommonQuestion, Item } from "../../shared/api/report";
@@ -24,6 +24,7 @@ export function DraftEditor({
         <button
           type="button"
           key={option.text}
+          disabled={!drafts.ready}
           onClick={() => drafts.save({ ...draft, text: option.text })}
         >
           {option.text} を選ぶ
@@ -64,6 +65,7 @@ export function DraftList({
 }) {
   const [manual, setManual] = useState("");
   const [notice, setNotice] = useState("");
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [editing, setEditing] = useState<string | null>(null);
   const populated = drafts.drafts.filter((draft) => draft.text.trim() || draft.id === editing);
   const groups = new Map<string, Draft[]>();
@@ -75,11 +77,13 @@ export function DraftList({
   async function copy(group: Draft[]) {
     const result = await drafts.copy(group, items);
     setManual(result.ok ? "" : result.text);
+    clearTimeout(noticeTimer.current);
     setNotice(
       result.ok
         ? "コピーしました"
         : "コピーまたは記録に失敗しました。本文を選択してコピーできます。",
     );
+    if (result.ok) noticeTimer.current = setTimeout(() => setNotice(""), 3000);
   }
 
   return (
@@ -108,7 +112,12 @@ export function DraftList({
                   {draft.title}
                   {draft.url && ` · #${draft.url.split("/").pop()}`}
                 </strong>
-                <button onClick={() => setEditing(editing === draft.id ? null : draft.id)}>
+                <button
+                  onClick={() => {
+                    setNotice("");
+                    setEditing(editing === draft.id ? null : draft.id);
+                  }}
+                >
                   {editing === draft.id ? "編集を閉じる" : "編集"}
                 </button>
                 {draft.question && <p>質問: {draft.question.text}</p>}

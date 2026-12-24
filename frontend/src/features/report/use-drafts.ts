@@ -106,7 +106,9 @@ export function useDrafts() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
+  const [unsaved, setUnsaved] = useState(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const pending = useRef(new Map<string, { path: string; value: unknown }>());
   const current = useRef<Draft[]>([]);
 
   function replace(next: Draft[]) {
@@ -125,38 +127,51 @@ export function useDrafts() {
       .catch(() => setError("下書きを読み取れませんでした。再読み込みしてください。"));
   }, []);
 
-  function enqueue(path: string, value: unknown) {
-    queue.current = queue.current
-      .then(async () => {
-        const response = await fetch(path, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(value),
-        });
-        if (!response.ok) throw new Error();
-      })
-      .catch(() => {
-        setError("下書きを保存できませんでした。画面を閉じず、本文を控えてください。");
-        throw new Error("save failed");
-      });
-    void queue.current.catch(() => {});
+  function retry() {
+    queue.current = queue.current.then(async () => {
+      for (const [id, operation] of pending.current) {
+        try {
+          const response = await fetch(operation.path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(operation.value),
+          });
+          if (!response.ok) throw new Error();
+          if (pending.current.get(id) === operation) pending.current.delete(id);
+        } catch {
+          // Keep failed changes until a later retry succeeds.
+        }
+      }
+      setUnsaved(pending.current.size);
+    });
+  }
+
+  function enqueue(id: string, path: string, value: unknown) {
+    pending.current.set(id, { path, value });
+    retry();
   }
 
   function save(draft: Draft) {
+    if (!draft.text.trim() && !draft.location.trim()) {
+      remove(draft.id);
+
+      return;
+    }
     const next = { ...draft, copiedAt: null };
     replace([...current.current.filter((entry) => entry.id !== next.id), next]);
-    enqueue("draft", next);
+    enqueue(next.id, "draft", next);
   }
 
   function remove(id: string) {
     replace(current.current.filter((entry) => entry.id !== id));
-    enqueue("delete-draft", { id });
+    enqueue(id, "delete-draft", { id });
   }
 
   async function copy(group: Draft[], items: Item[]) {
     const text = group.map((draft) => draftText(draft, items)).join("\n\n");
     try {
       await queue.current;
+      if (pending.current.size) throw new Error();
       await navigator.clipboard.writeText(text);
       const time = new Date().toISOString();
       const response = await fetch("copied-drafts", {
@@ -179,7 +194,7 @@ export function useDrafts() {
     }
   }
 
-  return { drafts, ready, error, save, remove, copy };
+  return { drafts, ready, error, unsaved, retry, save, remove, copy };
 }
 
 export type Drafts = ReturnType<typeof useDrafts>;

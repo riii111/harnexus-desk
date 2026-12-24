@@ -261,6 +261,12 @@ function App() {
           </div>
           {snapshot.failure && <p role="alert">{snapshot.failure}</p>}
           {drafts.error && <p role="alert">{drafts.error}</p>}
+          {drafts.unsaved > 0 && (
+            <p role="alert">
+              未保存の変更があります。画面を閉じずに再試行してください。
+              <button onClick={drafts.retry}>再試行</button>
+            </p>
+          )}
           {snapshot.loadingError && (
             <p role="alert">
               {snapshot.loadingError}。再試行中
