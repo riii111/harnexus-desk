@@ -1,6 +1,7 @@
 import type { PrGraphEntry } from "../../shared/api/report.ts";
 import { prGraphRelations } from "../../shared/lib/pr-graph.ts";
 import { describe, type Row } from "./report.ts";
+import { changes, snapshots, type Baseline } from "./use-baselines.ts";
 
 export type ReviewEntry = {
   key: string;
@@ -12,6 +13,19 @@ export type ReviewEntry = {
   section: "attention" | "candidate" | "work" | "unknown" | "done" | "consultation";
   dependents: PrGraphEntry[];
 };
+
+export function isReviewUnread(entry: ReviewEntry, baselines: Baseline[]) {
+  if (!entry.url) return entry.rows.some((row) => row.unread);
+
+  return snapshots(
+    entry.rows.map((row) => row.item),
+    entry.url,
+  ).some((version) => {
+    const baseline = baselines.find((value) => value.id === version.id);
+
+    return baseline ? changes(baseline, version).length > 0 : entry.rows.some((row) => row.unread);
+  });
+}
 
 export function reviewEntries(rows: Row[], graph: PrGraphEntry[]): ReviewEntry[] {
   const entries = new Map<string, ReviewEntry>();

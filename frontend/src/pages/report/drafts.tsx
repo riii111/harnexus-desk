@@ -20,25 +20,45 @@ export function DraftEditor({
       (entry) =>
         entry.id === initial.id &&
         (question || !entry.copiedAt) &&
-        (entry.text.trim() || entry.location.trim()),
+        (entry.text.trim() || entry.location.trim() || entry.selection),
     ) || initial;
   const changed = difference(draft, [item]);
 
   return (
-    <div className="draft-editor">
-      {question?.options?.map((option) => (
-        <button
-          type="button"
-          key={option.text}
-          disabled={!drafts.ready}
-          onClick={() => drafts.save({ ...draft, text: option.text })}
-        >
-          {option.text} を選ぶ
-        </button>
-      ))}
+    <div className={question ? "question-editor" : "draft-editor"}>
+      {question && (
+        <>
+          <h3>{question.text}</h3>
+          {question.recipient !== "person" && <p>統括役宛て</p>}
+          {question.reason && <p className="question-reason">{question.reason}</p>}
+          {question.options?.length ? (
+            <fieldset className="choices" aria-label={question.text}>
+              {question.options.map((option) => (
+                <label
+                  className={`choice ${draft.selection === option.text ? "selected" : ""}`}
+                  key={option.text}
+                >
+                  <input
+                    type="radio"
+                    name={initial.id}
+                    checked={draft.selection === option.text}
+                    disabled={!drafts.ready}
+                    onChange={() => drafts.save({ ...draft, selection: option.text })}
+                  />
+                  <span>
+                    <strong>{option.text}</strong>
+                    {option.recommended && <span className="recommended">推奨</span>}
+                    {option.reason && <small>{option.reason}</small>}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+        </>
+      )}
       {changed.length > 0 && <p role="status">旧版: {changed.join("・")}</p>}
       <label>
-        {question ? "回答" : "追加指摘"}
+        {question ? (question.options?.length ? "補足（任意）" : "回答") : "追加指摘"}
         <textarea
           aria-label={question ? `回答: ${question.text}` : "追加指摘"}
           value={draft.text}
@@ -73,7 +93,9 @@ export function DraftList({
   const [notice, setNotice] = useState("");
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [editing, setEditing] = useState<string | null>(null);
-  const populated = drafts.drafts.filter((draft) => draft.text.trim() || draft.id === editing);
+  const populated = drafts.drafts.filter(
+    (draft) => draft.text.trim() || draft.selection || draft.id === editing,
+  );
   const groups = new Map<string, Draft[]>();
   for (const draft of populated) {
     const key = JSON.stringify([draft.parent, draft.generation]);
@@ -127,12 +149,30 @@ export function DraftList({
                   {editing === draft.id ? "編集を閉じる" : "編集"}
                 </button>
                 {draft.question && <p>質問: {draft.question.text}</p>}
+                {draft.selection && <p>選択: {draft.selection}</p>}
                 {difference(draft, items).map((change) => (
                   <p key={change}>旧版: {change}</p>
                 ))}
                 {draft.copiedAt && <p>コピー: {new Date(draft.copiedAt).toLocaleString()}</p>}
                 {editing === draft.id ? (
                   <>
+                    {draft.question?.options?.length ? (
+                      <fieldset className="choices" aria-label={`${draft.title} の選択肢`}>
+                        {draft.question.options.map((option) => (
+                          <label className="choice" key={option.text}>
+                            <input
+                              type="radio"
+                              name={`edit-${draft.id}`}
+                              checked={draft.selection === option.text}
+                              onChange={() =>
+                                drafts.save({ ...draft, selection: option.text }, true)
+                              }
+                            />
+                            {option.text}
+                          </label>
+                        ))}
+                      </fieldset>
+                    ) : null}
                     <label>
                       本文
                       <textarea

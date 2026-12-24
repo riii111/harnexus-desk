@@ -17,7 +17,7 @@ import { createRoot } from "react-dom/client";
 import { PrGraph } from "../../features/pr-graph/graph";
 import { coverageMissing } from "../../features/report/common-report";
 import type { Row } from "../../features/report/report";
-import { reviewEntries } from "../../features/report/review";
+import { isReviewUnread, reviewEntries } from "../../features/report/review";
 import { useBaselines } from "../../features/report/use-baselines";
 import { useDisplayedVersion } from "../../features/report/use-displayed-version";
 import { useDrafts } from "../../features/report/use-drafts";
@@ -137,7 +137,7 @@ function App() {
     );
     for (let offset = 1; offset <= candidates.length; offset++) {
       const next = candidates[(currentIndex + offset) % candidates.length];
-      if (next.rows.some((row) => row.unread)) {
+      if (isReviewUnread(next, baselines.baselines)) {
         setReviewSelected(next.key);
         snapshot.open(next.rows[0].item.key);
         break;
@@ -190,7 +190,7 @@ function App() {
       >
         <DeskHeader title="作業レポート" icon={<Sunrise />} theme={theme}>
           <small role="status">
-            {snapshot.stamp ? new Date(snapshot.stamp).toLocaleString() : "未確認"}
+            最終報告: {snapshot.stamp ? new Date(snapshot.stamp).toLocaleString() : "未確認"}
           </small>
         </DeskHeader>
         <main>
@@ -243,7 +243,7 @@ function App() {
                 setShowDrafts(true);
               }}
             >
-              下書き {drafts.drafts.filter((draft) => draft.text.trim()).length}
+              下書き {drafts.drafts.filter((draft) => draft.text.trim() || draft.selection).length}
             </Button>
             {view === "review" && (
               <Button variant="outline" onClick={() => setReviewSelected(null)}>
@@ -251,7 +251,7 @@ function App() {
               </Button>
             )}
             {(view === "review"
-              ? reviewNavigable.some((entry) => entry.rows.some((row) => row.unread))
+              ? reviewNavigable.some((entry) => isReviewUnread(entry, baselines.baselines))
               : snapshot.items.some((row) => row.unread)) && (
               <Button
                 variant="outline"
