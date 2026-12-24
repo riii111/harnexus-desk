@@ -1,0 +1,233 @@
+import { useState } from "react";
+
+import type { Row } from "../../features/report/report";
+import { reviewEntries, type ReviewEntry } from "../../features/report/review";
+import type { Desk } from "../../features/report/use-report";
+import { useKeyDown } from "../../shared/hooks/use-key-down";
+import { Question, TaskEvidence } from "./detail";
+import { External } from "./text";
+
+const labels = {
+  attention: "あなたの確認対象",
+  candidate: "マージ候補",
+  work: "進行中",
+  unknown: "取得できないPR",
+  consultation: "PRなしの相談",
+  done: "完了",
+};
+
+export function Review({
+  desk,
+  query,
+  matchesRow,
+  clearQuery,
+}: {
+  desk: Desk;
+  query: string;
+  matchesRow: (row: Row) => boolean;
+  clearQuery: () => void;
+}) {
+  const entries = reviewEntries(desk.items, desk.state.prGraph);
+  const term = query.trim().toLowerCase();
+  const visible = entries.filter(
+    (entry) =>
+      [entry.url, entry.title, `PR #${entry.url?.split("/").pop()}`]
+        .join(" ")
+        .toLowerCase()
+        .includes(term) || entry.rows.some(matchesRow),
+  );
+  const [selected, setSelected] = useState<string | null>(
+    () =>
+      entries.find((entry) => entry.rows.some((row) => row.item.key === desk.selected))?.key ??
+      null,
+  );
+  const [showDone, setShowDone] = useState(false);
+  const navigable = visible.filter((entry) => entry.section !== "done" || showDone);
+  const current = navigable.find((entry) => entry.key === selected) ?? navigable[0];
+  const index = navigable.findIndex((entry) => entry.key === current?.key);
+
+  function select(entry: ReviewEntry) {
+    setSelected(entry.key);
+    desk.open(entry.rows[0].item.key);
+  }
+
+  function move(offset: number) {
+    if (navigable.length) select(navigable[(index + offset + navigable.length) % navigable.length]);
+  }
+
+  useKeyDown(document, (event) => {
+    const target = event.composedPath()[0] as HTMLElement | undefined;
+    if (
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      target?.isContentEditable ||
+      target?.closest("input, textarea, select, [contenteditable=true]")
+    ) {
+      return;
+    }
+    if (event.key.toLowerCase() === "j") {
+      event.preventDefault();
+      move(1);
+    }
+    if (event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      move(-1);
+    }
+    if (event.key.toLowerCase() === "d" && current?.url) {
+      const url = URL.parse(current.url);
+      if (url?.origin === "https://github.com" && !url.username && !url.password) {
+        window.open(current.url + "/files", "_blank", "noopener,noreferrer");
+      }
+    }
+  });
+
+  return (
+    <div className="review-layout">
+      <div className="review-list" aria-label="PR一覧">
+        <h2>
+          すべてのPR <span>{entries.filter((entry) => entry.url).length}</span>
+        </h2>
+        {(Object.keys(labels) as ReviewEntry["section"][]).map((section) => {
+          const group = visible.filter((entry) => entry.section === section);
+          if (!group.length) return null;
+          const content = group.map((entry) => (
+            <button
+              className={`review-row ${current?.key === entry.key ? "active" : ""}`}
+              key={entry.key}
+              onClick={() => select(entry)}
+              aria-pressed={current?.key === entry.key}
+            >
+              <span className="review-number">
+                {entry.url ? `#${entry.url.split("/").pop()}` : "相談"}
+              </span>
+              <span>
+                <strong>{entry.title}</strong>
+                <small>{entry.summary}</small>
+              </span>
+              <span className="badge">
+                {entry.section === "unknown" ? "PR未確認" : entry.label}
+              </span>
+              {entry.rows.some((row) => row.unread) && <span aria-label="未読">●</span>}
+            </button>
+          ));
+
+          return section === "done" ? (
+            <details
+              key={section}
+              open={showDone}
+              onToggle={(event) => setShowDone(event.currentTarget.open)}
+            >
+              <summary>
+                {labels[section]}　{group.length}
+              </summary>
+              {content}
+            </details>
+          ) : (
+            <section key={section}>
+              <h3>
+                {labels[section]}　{group.length}
+              </h3>
+              {content}
+            </section>
+          );
+        })}
+        {!visible.length && <p className="blank">該当なし</p>}
+      </div>
+      <div className="review-detail" aria-label="レビュー詳細">
+        {current ? (
+          <>
+            <div className="review-heading">
+              <h2>
+                {current.url && (
+                  <External href={current.url}>#{current.url.split("/").pop()} ↗ </External>
+                )}
+                {current.title}
+              </h2>
+              <span>
+                {index + 1} / {navigable.length}
+              </span>
+              <button onClick={() => move(-1)} aria-label="前の対象">
+                ‹
+              </button>
+              <button onClick={() => move(1)} aria-label="次の対象">
+                ›
+              </button>
+            </div>
+            <div className="review-body">
+              {current.rows.map((row) => {
+                const primary =
+                  !current.url || row.item.pullRequests[0]?.url.toLowerCase() === current.key;
+
+                return (
+                  <section key={row.item.key}>
+                    {current.rows.length > 1 && <h3>{row.item.title}</h3>}
+                    {primary
+                      ? row.item.questions.map((question) => (
+                          <Question key={question.id} question={question} />
+                        ))
+                      : row.item.questions.length > 0 && (
+                          <p>
+                            共通の質問は{" "}
+                            <button
+                              className="review-link"
+                              onClick={() => {
+                                clearQuery();
+                                setSelected(row.item.pullRequests[0].url.toLowerCase());
+                              }}
+                            >
+                              #{row.item.pullRequests[0].url.split("/").pop()}
+                            </button>{" "}
+                            に表示しています。
+                          </p>
+                        )}
+                    {row.summary && !row.item.questions.length && <p>{row.summary}</p>}
+                    {row.unread && (
+                      <button className="review-link" onClick={() => desk.markRead(row.item)}>
+                        案件を既読にする
+                      </button>
+                    )}
+                  </section>
+                );
+              })}
+              {current.dependents.length > 0 && (
+                <section>
+                  <h3>このPRを待つ後続</h3>
+                  <ul>
+                    {current.dependents.map((pr) => (
+                      <li key={pr.url}>
+                        <External href={pr.url}>
+                          #{pr.url.split("/").pop()} {pr.title || pr.branches?.title}
+                        </External>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {current.url && (
+                <p>
+                  <External href={current.url + "/files"}>差分を見る ↗</External>
+                </p>
+              )}
+              {current.rows.map((row) => (
+                <TaskEvidence
+                  key={row.item.key}
+                  row={row}
+                  label={`担当の報告・検証結果 ${current.rows.length > 1 ? `（${row.item.title}）` : ""}`}
+                />
+              ))}
+            </div>
+            <div className="review-actions">
+              <button onClick={() => move(1)}>保留して次へ</button>
+              <small>J / K: 前後　D: 差分　/: 検索</small>
+            </div>
+          </>
+        ) : (
+          <p className="blank">対象を選んでください</p>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -8,6 +8,7 @@ import {
   GitPullRequestClosed,
   GitMerge,
   CircleHelp,
+  PanelLeft,
 } from "lucide-react";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import { useRef, useState } from "react";
@@ -15,12 +16,14 @@ import { createRoot } from "react-dom/client";
 
 import { PrGraph } from "../../features/pr-graph/graph";
 import type { Row } from "../../features/report/report";
+import { reviewEntries } from "../../features/report/review";
 import { useReport } from "../../features/report/use-report";
 import { itemPrUrls } from "../../shared/api/report";
 import { useKeyDown } from "../../shared/hooks/use-key-down";
 import { Button } from "../../shared/ui/button";
 import { DeskHeader, useTheme } from "../../shared/ui/desk-header";
 import { Detail } from "./detail";
+import { Review } from "./review";
 import { useLiveTheme } from "./use-live-theme";
 
 import "@xyflow/react/dist/style.css";
@@ -31,7 +34,7 @@ function App() {
   const snapshot = useReport();
   const current = snapshot.items.find((r) => r.item.key === snapshot.selected);
   const theme = useTheme();
-  const [map, setMap] = useState(false);
+  const [view, setView] = useState<"board" | "review" | "map">("board");
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -109,6 +112,7 @@ function App() {
         data-theme={theme.name}
         onClick={(event) => {
           if (
+            view !== "review" &&
             snapshot.showingDetail &&
             !(event.target as HTMLElement).closest("button, a, article")
           ) {
@@ -124,11 +128,23 @@ function App() {
         <main>
           <div className="toolbar flex items-center gap-3">
             <div className="switch flex">
-              <Button variant="ghost" aria-pressed={!map} onClick={() => setMap(false)}>
+              <Button
+                variant="ghost"
+                aria-pressed={view === "board"}
+                onClick={() => setView("board")}
+              >
                 <Columns3 />
                 カンバン
               </Button>
-              <Button variant="ghost" aria-pressed={map} onClick={() => setMap(true)}>
+              <Button
+                variant="ghost"
+                aria-pressed={view === "review"}
+                onClick={() => setView("review")}
+              >
+                <PanelLeft />
+                レビュー
+              </Button>
+              <Button variant="ghost" aria-pressed={view === "map"} onClick={() => setView("map")}>
                 <Workflow />
                 PRの関係図
               </Button>
@@ -155,7 +171,14 @@ function App() {
               {warning}
             </p>
           ))}
-          {map ? (
+          {view === "review" ? (
+            <Review
+              desk={snapshot}
+              query={query}
+              matchesRow={matchesRow}
+              clearQuery={() => setQuery("")}
+            />
+          ) : view === "map" ? (
             <PrGraph
               entries={graph}
               allEntries={snapshot.state.prGraph}
@@ -288,13 +311,30 @@ function App() {
           <span>
             要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
           </span>
+          <button
+            className="review-link"
+            onClick={() => {
+              snapshot.close();
+              setView("review");
+            }}
+          >
+            確認待ちのPR{" "}
+            {
+              reviewEntries(snapshot.items, snapshot.state.prGraph).filter(
+                (entry) => entry.url && entry.section === "attention",
+              ).length
+            }{" "}
+            件
+          </button>
           <span className="muted">全 {visible.length} 件</span>
           <div className="ml-auto">
             {done} / {visible.length} 完了
           </div>
         </footer>
       </div>
-      {current && <Detail key={current.item.key} desk={snapshot} row={current} />}
+      {current && view !== "review" && (
+        <Detail key={current.item.key} desk={snapshot} row={current} />
+      )}
     </MotionConfig>
   );
 }

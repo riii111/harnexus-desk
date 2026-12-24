@@ -62,3 +62,129 @@
 .evidence-fields {
   margin-left: 1em;
 }
+.review-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 43%) minmax(360px, 1fr);
+  gap: 20px;
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 20px;
+}
+.review-list,
+.review-detail {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: auto;
+}
+.review-list > h2,
+.review-heading {
+  padding: 18px 22px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.review-list section > h3,
+.review-list summary {
+  background: var(--page);
+  padding: 12px 18px;
+  border-block: 1px solid var(--line);
+  font-size: 14px;
+  cursor: pointer;
+}
+.review-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto auto;
+  gap: 10px;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.review-row:hover,
+.review-row.active {
+  background: var(--soft);
+}
+.review-row.active {
+  box-shadow: inset 4px 0 var(--accent);
+}
+.review-row strong {
+  margin: 0;
+}
+.review-row small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.review-number,
+.review-link,
+.review-detail a {
+  color: var(--accent);
+}
+.review-detail {
+  display: flex;
+  flex-direction: column;
+}
+.review-heading {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.review-heading h2 {
+  flex: 1;
+}
+.review-heading span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.review-heading button {
+  font-size: 24px;
+}
+.review-body {
+  overflow: auto;
+  flex: 1;
+  padding: 24px;
+}
+.review-body > section {
+  margin-bottom: 20px;
+}
+.review-body .question {
+  background: var(--page);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 12px 0;
+}
+.review-body p {
+  color: var(--ink);
+}
+.review-body details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  margin-top: 10px;
+}
+.review-body summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.review-actions {
+  border-top: 1px solid var(--line);
+  padding: 16px 24px;
+  display: flex;
+  justify-content: space-between;
+}
+.review-actions button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+@media (max-width: 850px) {
+  .review-layout {
+    grid-template-columns: 1fr;
+    overflow: auto;
+  }
+  .review-list,
+  .review-detail {
+    min-height: 300px;
+  }
+}
