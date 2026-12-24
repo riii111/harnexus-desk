@@ -114,7 +114,21 @@ export function project(report: CommonReport): Report {
         ),
     ];
 
-    return { ...task, pullRequests, key, pulls, target, actor, report: reportLines.join("\n") };
+    const blocker =
+      task.coverage?.claims === "unavailable" && task.blocker === "完了申告と根拠は未記録"
+        ? null
+        : task.blocker;
+
+    return {
+      ...task,
+      blocker,
+      pullRequests,
+      key,
+      pulls,
+      target,
+      actor,
+      report: reportLines.join("\n"),
+    };
   });
 
   const coverage = report.coverage;

@@ -107,7 +107,7 @@ test("candidate needs current CI, review and merge evidence", () => {
     ciState: "success",
     unresolvedThreads: 0,
   };
-  const entry = { url: "child", snapshot };
+  const entry = { url: "child", snapshot, dependsOn: [] };
   const relations = prGraphRelations([entry]);
 
   assert.ok(prStatus(entry, relations).candidate);
@@ -129,7 +129,12 @@ test("candidate needs current CI, review and merge evidence", () => {
       false,
     );
   }
-  for (const change of [{ stale: true }, { error: "取得失敗" }, { dependsOn: ["missing"] }]) {
+  for (const change of [
+    { stale: true },
+    { error: "取得失敗" },
+    { dependsOn: undefined },
+    { dependsOn: ["missing"] },
+  ]) {
     assert.equal(prStatus({ ...entry, ...change }, relations).candidate, false);
   }
 });

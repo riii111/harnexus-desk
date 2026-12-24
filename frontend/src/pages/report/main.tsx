@@ -288,6 +288,17 @@ function App() {
           <span>
             要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
           </span>
+          <span>
+            情報不足{" "}
+            {
+              visible.filter(({ item }) =>
+                Object.values(item.coverage || {}).some(
+                  (value) => !["complete", "observed", "reported"].includes(value),
+                ),
+              ).length
+            }{" "}
+            件
+          </span>
           <span className="muted">全 {visible.length} 件</span>
           <div className="ml-auto">
             {done} / {visible.length} 完了
