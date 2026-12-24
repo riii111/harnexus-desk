@@ -1,4 +1,5 @@
 import type { Row } from "../../features/report/report";
+import { snapshots, type Baselines } from "../../features/report/use-baselines";
 import type { Desk } from "../../features/report/use-report";
 import type { CommonQuestion, JsonValue } from "../../shared/api/report";
 import { useScrollPosition } from "../../shared/hooks/use-dom";
@@ -168,11 +169,13 @@ export function TaskEvidence({
 export function Detail({
   row,
   desk,
+  baselines,
   changed,
   showLatest,
 }: {
   row: Row;
   desk: Desk;
+  baselines: Baselines;
   changed: boolean;
   showLatest: () => void;
 }) {
@@ -187,7 +190,20 @@ export function Detail({
     <aside ref={ref} id="detail" aria-label="案件の詳細">
       <div className="tools">
         <button onClick={desk.close}>← 一覧に戻る</button>
-        {row.unread && <button onClick={() => desk.markRead(item)}>既読にする</button>}
+        {row.unread && (
+          <button
+            disabled={!baselines.ready}
+            onClick={async () => {
+              const values = baselines.merge(
+                item.pullRequests.flatMap((pull) => snapshots([item], pull.url)),
+              );
+              if (await desk.markRead(item, values)) baselines.apply(values);
+            }}
+          >
+            既読にする
+          </button>
+        )}
+        {baselines.error && <p role="alert">{baselines.error}</p>}
       </div>
       {changed && (
         <p className="update-notice">

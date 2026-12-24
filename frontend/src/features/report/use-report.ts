@@ -4,6 +4,7 @@ import type { Report, CommonReport, Item } from "../../shared/api/report";
 import { prGraphRelations } from "../../shared/lib/pr-graph";
 import { project } from "./common-report";
 import { columns, describe } from "./report";
+import type { Baseline } from "./use-baselines";
 import { useReportPolling } from "./use-report-polling";
 
 type Source = "file" | "crew";
@@ -79,12 +80,18 @@ export function useReport() {
 
   useReportPolling(load);
 
-  async function markRead(item: Item) {
+  async function markRead(item: Item, baselines: Baseline[] = []) {
     fail("");
-    const result = await request("mark-read", { target: item.key, revision: item.revision });
+    const result = await request("mark-read", {
+      target: item.key,
+      revision: item.revision,
+      baselines,
+    });
     if (!result.ok) fail("既読にできませんでした。最新の報告を確認してください。");
     cache.applied = cache.request + 1;
     await load();
+
+    return result.ok;
   }
 
   function open(key: string) {

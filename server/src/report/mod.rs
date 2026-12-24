@@ -239,12 +239,75 @@ async fn handle_draft(server: &Server, name: &str, req: Request) -> Response {
             Some(id) => store::delete_draft(&server.desk, id),
             None => return StatusCode::BAD_REQUEST.into_response(),
         },
+        "baselines" => match data["baselines"].as_array() {
+            Some(values)
+                if values.iter().all(|value| {
+                    value["id"]
+                        .as_str()
+                        .is_some_and(|id| !id.is_empty() && id.len() <= 4096)
+                }) =>
+            {
+                store::save_baselines(&server.desk, values)
+            }
+            _ => return StatusCode::BAD_REQUEST.into_response(),
+        },
         _ => match (data["drafts"].as_array(), data["time"].as_str()) {
             (Some(drafts), Some(time)) => store::copied(&server.desk, drafts, time),
             _ => return StatusCode::BAD_REQUEST.into_response(),
         },
     };
     match result {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+async fn handle_mark_read(server: &Server, req: Request) -> Response {
+    if !http::exactly(
+        req.headers(),
+        header::ORIGIN,
+        &format!("http://{}", server.host),
+    ) || !http::exactly(req.headers(), header::CONTENT_TYPE, "application/json")
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+
+    let Ok(bytes) = to_bytes(req.into_body(), 1_000_000).await else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(data) = serde_json::from_slice::<Value>(&bytes) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let (Some(target), Some(revision)) = (data["target"].as_str(), data["revision"].as_str())
+    else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(report) = server.source.read(true).await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let current = report["tasks"].as_array().is_some_and(|tasks| {
+        tasks.iter().any(|task| {
+            store::target_id(task).as_deref() == Some(target) && task["revision"] == revision
+        })
+    });
+    if !current {
+        return StatusCode::CONFLICT.into_response();
+    }
+
+    let baselines = match data.get("baselines") {
+        None => &[][..],
+        Some(Value::Array(values))
+            if values.iter().all(|value| {
+                value["id"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty() && id.len() <= 4096)
+            }) =>
+        {
+            values.as_slice()
+        }
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    match store::mark_read(&server.desk, target, revision, baselines) {
         Ok(()) => Json(json!({})).into_response(),
         Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
@@ -260,52 +323,27 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
     };
     let name = name.to_owned();
     if req.method() == Method::POST
-        && ["draft", "delete-draft", "copied-drafts"].contains(&name.as_str())
+        && ["draft", "delete-draft", "copied-drafts", "baselines"].contains(&name.as_str())
     {
         return handle_draft(&server, &name, req).await;
     }
     if req.method() == Method::POST && name == "mark-read" {
-        if !http::exactly(
-            req.headers(),
-            header::ORIGIN,
-            &format!("http://{}", server.host),
-        ) || !http::exactly(req.headers(), header::CONTENT_TYPE, "application/json")
-        {
-            return StatusCode::FORBIDDEN.into_response();
-        }
-
-        let Ok(bytes) = to_bytes(req.into_body(), 4096).await else {
-            return StatusCode::BAD_REQUEST.into_response();
-        };
-        let Ok(data) = serde_json::from_slice::<Value>(&bytes) else {
-            return StatusCode::BAD_REQUEST.into_response();
-        };
-        let (Some(target), Some(revision)) = (data["target"].as_str(), data["revision"].as_str())
-        else {
-            return StatusCode::BAD_REQUEST.into_response();
-        };
-        let Ok(report) = server.source.read(true).await else {
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        };
-        let current = report["tasks"].as_array().is_some_and(|tasks| {
-            tasks.iter().any(|task| {
-                store::target_id(task).as_deref() == Some(target) && task["revision"] == revision
-            })
-        });
-        if !current {
-            return StatusCode::CONFLICT.into_response();
-        }
-
-        return match store::mark_read(&server.desk, target, revision) {
-            Ok(()) => Json(json!({})).into_response(),
-            Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-        };
+        return handle_mark_read(&server, req).await;
     }
     if req.method() != Method::GET {
         return StatusCode::FORBIDDEN.into_response();
     }
 
     match name.as_str() {
+        "baselines" => match (
+            store::records(&server.desk, "baselines"),
+            store::records(&server.desk, "comments"),
+        ) {
+            (Ok(baselines), Ok(comments)) => {
+                Json(json!({"baselines": baselines, "comments": comments})).into_response()
+            }
+            _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        },
         "drafts" => store::drafts(&server.desk).map_or_else(
             |_| StatusCode::SERVICE_UNAVAILABLE.into_response(),
             |drafts| Json(json!({"drafts": drafts})).into_response(),

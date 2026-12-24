@@ -40,10 +40,39 @@ fn connect(desk: &Path) -> Result<Connection> {
     db.busy_timeout(Duration::from_secs(10))?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS common_seen (target TEXT PRIMARY KEY, revision TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS review_drafts (id TEXT PRIMARY KEY, data TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS review_drafts (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS review_baselines (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS review_previous_comments (id TEXT PRIMARY KEY, data TEXT NOT NULL);",
     )?;
 
     Ok(db)
+}
+
+pub(super) fn records(desk: &Path, table: &str) -> Result<Vec<Value>> {
+    let db = connect(desk)?;
+    let sql = match table {
+        "baselines" => "SELECT data FROM review_baselines ORDER BY id",
+        _ => "SELECT data FROM review_previous_comments ORDER BY id",
+    };
+    let mut query = db.prepare(sql)?;
+    let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+    rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+}
+
+pub(super) fn save_baselines(desk: &Path, values: &[Value]) -> Result<()> {
+    let mut db = connect(desk)?;
+    let tx = db.transaction()?;
+    for value in values {
+        let id = value["id"].as_str().context("missing baseline id")?;
+
+        tx.execute(
+            "INSERT INTO review_baselines VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+            params![id, value.to_string()],
+        )?;
+    }
+    tx.commit()?;
+
+    Ok(())
 }
 
 pub(super) fn drafts(desk: &Path) -> Result<Vec<Value>> {
@@ -81,6 +110,12 @@ pub(super) fn copied(desk: &Path, drafts: &[Value], time: &str) -> Result<()> {
             "UPDATE review_drafts SET data=? WHERE id=? AND data=?",
             params![updated.to_string(), id, draft.to_string()],
         )?;
+        if draft["question"].is_null() && !draft["url"].as_str().unwrap_or("").is_empty() {
+            tx.execute(
+                "INSERT INTO review_previous_comments VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+                params![id, updated.to_string()],
+            )?;
+        }
     }
     tx.commit()?;
 
@@ -104,9 +139,21 @@ pub(super) fn seen(desk: &Path, report: &Value) -> Result<Vec<Value>> {
     Ok(seen)
 }
 
-pub(super) fn mark_read(desk: &Path, target: &str, revision: &str) -> Result<()> {
-    let db = connect(desk)?;
-    db.execute("INSERT INTO common_seen VALUES (?,?) ON CONFLICT(target) DO UPDATE SET revision=excluded.revision", params![target, revision])?;
+pub(super) fn mark_read(
+    desk: &Path,
+    target: &str,
+    revision: &str,
+    baselines: &[Value],
+) -> Result<()> {
+    let mut db = connect(desk)?;
+    let tx = db.transaction()?;
+    tx.execute("INSERT INTO common_seen VALUES (?,?) ON CONFLICT(target) DO UPDATE SET revision=excluded.revision", params![target, revision])?;
+    for value in baselines {
+        let id = value["id"].as_str().context("missing baseline id")?;
+
+        tx.execute("INSERT INTO review_baselines VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data", params![id, value.to_string()])?;
+    }
+    tx.commit()?;
 
     Ok(())
 }

@@ -18,6 +18,7 @@ import { PrGraph } from "../../features/pr-graph/graph";
 import { coverageMissing } from "../../features/report/common-report";
 import type { Row } from "../../features/report/report";
 import { reviewEntries } from "../../features/report/review";
+import { useBaselines } from "../../features/report/use-baselines";
 import { useDisplayedVersion } from "../../features/report/use-displayed-version";
 import { useDrafts } from "../../features/report/use-drafts";
 import { useReport } from "../../features/report/use-report";
@@ -35,7 +36,8 @@ import "./detail.css";
 
 function App() {
   const snapshot = useReport();
-  const drafts = useDrafts();
+  const baselines = useBaselines();
+  const drafts = useDrafts(() => void baselines.refreshComments());
   const [showDrafts, setShowDrafts] = useState(false);
   const displayed = useDisplayedVersion(
     snapshot.selected,
@@ -281,6 +283,7 @@ function App() {
           ))}
           {view === "review" ? (
             <Review
+              baselines={baselines}
               desk={snapshot}
               entries={reviews}
               visible={reviewVisible}
@@ -457,6 +460,7 @@ function App() {
       </div>
       {current && view !== "review" && (
         <Detail
+          baselines={baselines}
           key={current.item.key}
           desk={snapshot}
           row={current}

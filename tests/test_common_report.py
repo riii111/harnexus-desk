@@ -79,6 +79,22 @@ class CommonReportTest(unittest.TestCase):
         self.assertNotEqual(self.state()["commonReport"]["tasks"][0]["revision"], revision)
         self.assertEqual(self.post("mark-read", {"target": target, "revision": revision}), 409)
 
+    def test_mark_read_accepts_large_baselines_and_rejects_old_revision_atomically(self):
+        initial = self.state()
+        task = initial["commonReport"]["tasks"][0]
+        identity = task["identity"]
+        target = json.dumps([identity["parentThreadId"], identity["generation"], identity["taskId"]], separators=(",", ":"))
+        baselines = [{"id": str(index), "questions": "あ" * 600} for index in range(2)]
+        self.assertGreater(len(json.dumps(baselines).encode()), 4096)
+        self.assertEqual(self.post("mark-read", {"target": target, "revision": "old", "baselines": baselines}), 409)
+        with urllib.request.urlopen(self.url + "baselines") as response:
+            self.assertEqual(json.load(response)["baselines"], [])
+        self.assertEqual(self.post("mark-read", {"target": target, "revision": task["revision"], "baselines": baselines}), 200)
+        self.stop()
+        self.start()
+        with urllib.request.urlopen(self.url + "baselines") as response:
+            self.assertEqual(json.load(response)["baselines"], baselines)
+
     def test_existing_drafts_are_untouched_and_not_exposed(self):
         directory = self.root / "runs"
         directory.mkdir()

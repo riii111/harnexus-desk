@@ -17,7 +17,10 @@ export function DraftEditor({
   const initial = draftFor(item, url, question);
   const draft =
     drafts.drafts.find(
-      (entry) => entry.id === initial.id && (entry.text.trim() || entry.location.trim()),
+      (entry) =>
+        entry.id === initial.id &&
+        (question || !entry.copiedAt) &&
+        (entry.text.trim() || entry.location.trim()),
     ) || initial;
   const changed = difference(draft, [item]);
 
