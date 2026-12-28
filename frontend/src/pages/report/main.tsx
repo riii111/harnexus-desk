@@ -15,8 +15,8 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { PrGraph } from "../../features/pr-graph/graph";
+import type { BoardRow } from "../../features/report/board";
 import { coverageMissing } from "../../features/report/common-report";
-import type { Row } from "../../features/report/report";
 import { isReviewUnread, reviewEntries } from "../../features/report/review";
 import { useBaselines } from "../../features/report/use-baselines";
 import { useDisplayedVersion } from "../../features/report/use-displayed-version";
@@ -74,16 +74,29 @@ function App() {
   });
 
   const term = query.trim().toLowerCase();
-  const matchesRow = ({ item, priority, summary, status, kinds, prLabels }: Row) =>
+  const matchesRow = ({
+    item,
+    conflictText,
+    note,
+    kinds,
+    prLabels,
+    title,
+    checks,
+    action,
+    outcome,
+  }: BoardRow) =>
     [
+      title,
+      action,
+      outcome,
+      ...checks.map((c) => c.ci),
       item.title,
       item.group,
       item.key,
       ...itemPrUrls(item).flatMap((url) => [url, `PR #${url.split("/").pop()}`]),
-      priority[0],
+      conflictText,
       ...prLabels,
-      summary,
-      status,
+      note,
       kinds.includes("action") ? "操作依頼" : "",
       kinds.includes("decision") ? "判断待ち" : "",
     ]
@@ -169,7 +182,7 @@ function App() {
       )
     );
   });
-  const done = visible.filter((row) => row.column === "done").length;
+  const done = visible.filter((row) => row.item.completion.verified).length;
   const colors = ["orange", "blue", "cyan", "green"];
 
   return (
@@ -309,7 +322,7 @@ function App() {
             <LayoutGroup>
               <div className="board">
                 {snapshot.columns.map(([key, label], index) => {
-                  const group = visible.filter((row) => row.column === key);
+                  const group = visible.filter((row) => row.lane === key);
 
                   return (
                     <section key={key} className="lane">
@@ -321,25 +334,24 @@ function App() {
                       {group.map(
                         ({
                           item,
-                          priority,
                           unread,
-                          summary,
-                          kinds,
+                          title,
+                          primary: pull,
+                          checks,
+                          action,
+                          note,
+                          conflictText,
                           prLabels,
-
-                          conflict,
-                          ciFailure,
+                          outcome,
                         }) => {
-                          const pull =
-                            item.pulls.find((p) => p.state !== "MERGED") ?? item.pulls[0];
                           const pr = pull?.url;
                           const status =
-                            pull?.state === "MERGED"
+                            pull?.snapshot?.state === "MERGED"
                               ? "Merged"
-                              : pull?.state === "CLOSED"
+                              : pull?.snapshot?.state === "CLOSED"
                                 ? "Closed"
-                                : pull?.state === "OPEN"
-                                  ? pull.draft
+                                : pull?.snapshot?.state === "OPEN"
+                                  ? pull.snapshot.draft
                                     ? "Draft"
                                     : "Open"
                                   : "Unknown";
@@ -361,9 +373,9 @@ function App() {
                               transition={{ type: "spring", stiffness: 340, damping: 34 }}
                               tabIndex={0}
                               role="button"
-                              aria-label={item.title + "の詳細を開く"}
+                              aria-label={title + "の詳細を開く"}
                               data-item-key={item.key}
-                              className={`card ${snapshot.showingDetail && snapshot.selected === item.key ? "selected" : ""}`}
+                              className={`card ${conflictText ? "conflicted" : ""} ${snapshot.showingDetail && snapshot.selected === item.key ? "selected" : ""}`}
                               onClick={() => snapshot.open(item.key)}
                               onKeyDown={(event) => {
                                 if (
@@ -388,32 +400,36 @@ function App() {
                                     PR #{pr.split("/").pop()} ↗
                                   </a>
                                 )}
-                                <span className="project ml-auto">{item.group}</span>
-                                {unread && <span aria-label="未読">●</span>}
+                                {unread && (
+                                  <span className="ml-auto purple" aria-label="未読">
+                                    ●
+                                  </span>
+                                )}
                               </div>
-                              <strong>{item.title}</strong>
-                              <span className={`badge ${priority[1] ? "red" : colors[index]}`}>
-                                {priority[0]}
-                              </span>
-                              {kinds.includes("decision") && kinds.includes("action") && (
-                                <span className="badge action">
-                                  {priority[0] === "操作依頼" ? "判断待ち" : "操作依頼"}
-                                </span>
-                              )}
-                              {prLabels.map((label, index) => (
-                                <small className="block" key={index}>
-                                  {label}
-                                </small>
+                              <strong>{title}</strong>
+                              {checks.map(({ entry, ci, reviewed }, i) => (
+                                <div className="signals" key={entry.url}>
+                                  <span className="badge purple">{prLabels[i]}</span>
+                                  <span
+                                    className={
+                                      ci === "CI成功" ? "green" : ci === "CI失敗" ? "red" : "muted"
+                                    }
+                                  >
+                                    {ci}
+                                  </span>
+                                  {reviewed && <span className="green">独立レビュー済み</span>}
+                                </div>
                               ))}
-                              {summary && <p>{summary}</p>}
-                              {conflict && priority[0] !== "競合" && (
-                                <small className="red">競合</small>
+                              {conflictText && <div className="conflict-line">{conflictText}</div>}
+                              {(action || item.completion.verified) && (
+                                <div className="card-next">
+                                  {item.completion.verified && (
+                                    <span className="green">{outcome}</span>
+                                  )}
+                                  {action && <span className={colors[index]}>{action}</span>}
+                                </div>
                               )}
-                              {ciFailure && !priority[0].includes("CI失敗") && (
-                                <small className="red">
-                                  {ciFailure.ciStale ? "前回確認: " : ""}CI失敗
-                                </small>
-                              )}
+                              {note && <p>{note}</p>}
                             </motion.article>
                           );
                         },
@@ -429,7 +445,7 @@ function App() {
         {view !== "review" && (
           <footer className="flex items-center gap-4">
             <span>
-              要対応 <b>{visible.filter((row) => row.column === "self").length}</b> 件
+              要対応 <b>{visible.filter((row) => row.lane === "self").length}</b> 件
             </span>
             <button
               className="review-link"
@@ -453,7 +469,7 @@ function App() {
             </span>
             <span className="muted">全 {visible.length} 件</span>
             <div className="ml-auto">
-              {done} / {visible.length} 完了
+              目標達成 {done} / {visible.length} 件
             </div>
           </footer>
         )}

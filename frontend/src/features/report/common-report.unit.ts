@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { CommonTask } from "../../shared/api/report.ts";
+import { boardRow } from "./board.ts";
 import { project, taskKey } from "./common-report.ts";
 import { describe } from "./report.ts";
 
@@ -394,4 +395,80 @@ test("Crew review evidence must match the current PR for merge readiness", () =>
       Object.keys(change).length ? "work" : "merge",
     );
   }
+});
+
+test("board separates a verified goal from a later conflict and the person asked to act", () => {
+  const state = project({
+    version: 1,
+    tasks: (["worker", "person"] as const).map((nextActor) => ({
+      ...task,
+      nextActor,
+      completion: { target: "draft_pr", verified: true, claimed: "作成済み" },
+      pullRequests: [
+        {
+          url: "https://github.com/a/b/pull/1",
+          snapshot: { state: "OPEN", draft: true, merge: "DIRTY" },
+        },
+      ],
+    })),
+  });
+  const rows = state.items.map((item) => boardRow(describe(state, item)));
+
+  assert.deepEqual(
+    rows.map((row) => [row.lane, row.action, row.item.completion.verified]),
+    [
+      ["self", "担当が対応中", true],
+      ["self", "本人の操作待ち", true],
+    ],
+  );
+});
+
+test("only current individual successes establish board CI even when the aggregate passed", () => {
+  const url = "https://github.com/a/b/pull/1";
+  const snapshot = { state: "OPEN", head: "abc", draft: true, ci: "CI成功" };
+  const runs = [
+    { head: "abc", states: ["SUCCESS"] },
+    { head: "old", states: ["SUCCESS"] },
+    { head: "abc", states: ["SKIPPED"] },
+    { head: "abc", states: ["FAILURE"] },
+    { head: "abc", states: [] },
+    undefined,
+  ];
+  const state = project({
+    version: 1,
+    tasks: runs.map((runChecks) => ({
+      ...task,
+      validation: ["CI成功"],
+      pullRequests: [{ url, snapshot, runChecks }],
+    })),
+  });
+
+  assert.deepEqual(
+    state.items.map((item) => boardRow(describe(state, item)).checks[0].ci),
+    ["CI成功", "CI未確認", "CIスキップあり", "CI失敗", "CI未確認", "CI未確認"],
+  );
+});
+
+test("a failure outside required checks takes precedence over a merge candidate on the board", () => {
+  const state = project({
+    version: 1,
+    tasks: [
+      {
+        ...task,
+        nextActor: "none",
+        pullRequests: [
+          {
+            url: "https://github.com/a/b/pull/1",
+            dependsOn: [],
+            snapshot: { ...approved, head: "abc" },
+            runChecks: { head: "abc", states: ["SUCCESS", "FAILURE"] },
+          },
+        ],
+      },
+    ],
+  });
+  const row = boardRow(describe(state, state.items[0]));
+
+  assert.equal(row.lane, "self");
+  assert.equal(row.action, "CIの修正待ち");
 });

@@ -302,3 +302,131 @@ test("isolated Crew output displays a parent-only research result as unverified"
     await rm(desk, { recursive: true, force: true });
   }
 });
+
+test("five draft tasks distinguish conflicts, verified goals and observed CI", async ({
+  page,
+}, testInfo) => {
+  const desk = await mkdtemp(join(tmpdir(), "desk-outcomes-"));
+  const parent = "01a2a575-9827-79e0-8e20-2ad4f7e182e0";
+  const titles = [
+    "評価を見送った理由を表示する",
+    "採点結果に根拠を添える",
+    "日英台帳の項目名を揃える",
+    "警告をファイル別にまとめる",
+    "入力エラーの行番号を表示する",
+  ];
+  const tasks = titles.map((title, i) => {
+    const url = "https://github.com/example/demo/pull/" + (149 + i);
+    const head = String(i + 1).repeat(40);
+    const merge = i === 0 ? "DIRTY" : "CLEAN";
+    const verified = i >= 2;
+    const required = verified ? 1 : 0;
+
+    return {
+      identity: { parentThreadId: parent, generation: "sample", taskId: String(i) },
+      group: parent,
+      title: i === 0 ? "評価見送り" : title,
+      goal: "Draft PRを作成する",
+      progress:
+        i === 0 ? "評価を見送った理由を保存し、結果画面で確認できるように変更しました。" : title,
+      artifacts: [url],
+      validation:
+        i === 0
+          ? [
+              "ローカルのmacOSで浮動小数点のテストが1件失敗。Linuxでは成功。",
+              "テストログ\nAssertionError: precision",
+            ]
+          : [],
+      blocker: verified ? null : "必須チェックの設定は未確認",
+      nextActor: verified ? "none" : "coordinator",
+      updatedAt: "2026-12-28T11:04:34Z",
+      questions: [],
+      coverage: { claims: "reported", questions: "reported" },
+      completion: { target: "draft_pr", claimed: "Draft作成済み", verified },
+      pullRequests: [
+        {
+          url,
+          title: i === 0 ? title : undefined,
+          snapshot: { head, state: "OPEN", draft: true, merge, ci: verified ? "CI成功" : "CI不明" },
+        },
+      ],
+      observations: [
+        {
+          url,
+          review: { head, status: "answered", verdict: "lgtm" },
+          observation: {
+            pr: {
+              head,
+              state: "OPEN",
+              draft: true,
+              mergeState: merge,
+              unresolvedThreads: 0,
+              checks: { required, passed: required, pending: 0, failed: 0 },
+              allChecks: { total: 1, passed: 1, failed: 0, pending: 0 },
+            },
+          },
+        },
+      ],
+    };
+  });
+
+  await writeFile(
+    join(desk, "report.json"),
+    JSON.stringify({ version: 1, tasks, coverage: { parentTasks: "unknown" } }),
+  );
+  await writeFile(join(desk, "harnexus-crew"), '#!/bin/sh\ncat "$(dirname "$0")/report.json"\n', {
+    mode: 0o700,
+  });
+  await writeFile(
+    join(desk, "gh-loupe"),
+    `#!/bin/sh
+[ "$1 $2 $4 $5" = "pr checks --wait --head" ] || exit 1
+printf '{"schemaVersion":1,"data":{"status":"passed","head":"%s","checks":[{"state":"SUCCESS"}]}}' "$6"
+`,
+    { mode: 0o700 },
+  );
+  const server = spawn(
+    "../target/debug/harnexus-desk",
+    ["report", "--desk", desk, "--parent", parent, "--generation", "sample"],
+    { env: { ...process.env, PATH: desk + ":" + process.env.PATH } },
+  );
+  const closed = once(server, "close");
+  try {
+    const [url] = await once(server.stdout, "data");
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await page.goto(String(url).trim());
+    const attention = page.locator(".lane").first().locator(".card");
+
+    await expect(attention).toHaveCount(1);
+    await expect(attention).toContainText("PR #149");
+    await expect(attention).toContainText(titles[0]);
+    await expect(attention).toContainText("統括役が対応中");
+    await expect(attention).toContainText("競合あり");
+    await expect(attention).toContainText("CI成功");
+    await expect(page.locator(".board")).not.toContainText(parent);
+    await expect(page.locator(".board")).not.toContainText("必須チェック");
+    await expect(page.locator("footer")).toContainText("目標達成 3 / 5 件");
+
+    await page.screenshot({ path: testInfo.outputPath("board.png") });
+    await attention.click();
+    const detail = page.locator("#detail");
+
+    await expect(detail.getByText("GitHub CI成功")).toBeVisible();
+    await expect(detail.getByText(/ローカルのmacOS/).first()).toBeVisible();
+    await expect(detail.locator("details[open]")).toHaveCount(0);
+    await expect(detail.getByText(/AssertionError/)).toBeHidden();
+
+    await detail.screenshot({ path: testInfo.outputPath("detail.png") });
+    await detail.getByText("検証の詳細").click();
+
+    await expect(detail.getByText(/必須チェックの指定は未確認/)).toBeVisible();
+    await expect(detail.getByText(/AssertionError/)).toBeVisible();
+  } finally {
+    server.kill();
+    await closed;
+
+    await rm(desk, { recursive: true, force: true });
+  }
+});

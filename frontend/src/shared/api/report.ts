@@ -1,6 +1,7 @@
 export type PrGraphEntry = {
   url: string;
   title?: string;
+  runChecks?: { head: string; states: string[] };
   titleStale?: boolean;
   error?: string;
   stale?: boolean;
@@ -85,12 +86,14 @@ export type CommonTask = {
   questions: CommonQuestion[];
   observations?: {
     url?: string;
+    review?: { status: string; verdict: string; head: string } | null;
     observation?: {
       pr?: {
         head?: string;
         state?: string;
         draft?: boolean;
         mergeState?: string;
+        allChecks?: { total: number; passed: number; failed: number; pending: number };
         checks?: { required: number; passed: number; failed: number; pending: number };
         reviewDecision?: string;
         unresolvedThreads?: number;
@@ -111,6 +114,7 @@ export type Item = CommonTask & {
   actor: string;
   target: string;
   report: string;
+  technicalReport: string;
 };
 export type Report = {
   items: Item[];

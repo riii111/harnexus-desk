@@ -79,10 +79,11 @@ export function describe(state: Report, item: Item, relations = prGraphRelations
 
   const [column, label, warning] = classify();
   const priority: [string, boolean] = [label, warning];
-  const prLabels = statuses.map((s, index) => {
-    const entry = pending[index];
+  const prLabels = item.pullRequests.map((entry) => {
     const prefix = pulls.length > 1 ? "#" + entry.url.split("/").pop() + " " : "";
     if (entry.error || entry.stale) return prefix + "PR未確認";
+    if (entry.snapshot?.state === "MERGED") return prefix + "Merged";
+    const s = statuses[pending.indexOf(entry)];
     if (s.state !== "Open") return prefix + s.state;
     if (entry.snapshot?.draft !== false) return prefix + "Draft状態未確認";
     const review =
@@ -94,7 +95,9 @@ export function describe(state: Report, item: Item, relations = prGraphRelations
             ? "レビュー待ち"
             : "レビュー未確認";
 
-    const reason = s.blockers.find((reason) => reason !== review);
+    const reason = s.blockers.find(
+      (reason) => reason !== review && reason !== "必須CI未確認" && reason !== "競合の解消待ち",
+    );
 
     return [prefix + "Open", review, reason].filter(Boolean).join(" · ");
   });

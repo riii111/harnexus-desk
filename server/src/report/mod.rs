@@ -1,3 +1,4 @@
+mod checks;
 mod store;
 mod validation;
 
@@ -173,7 +174,7 @@ impl Source {
                     )
                     .await??;
                     ensure!(output.status.success(), "Crew report unavailable");
-                    let report = parse(&output.stdout)?;
+                    let mut report = parse(&output.stdout)?;
                     ensure!(
                         report["coverage"]["parentTasks"].is_string(),
                         "Crew coverage unavailable"
@@ -191,6 +192,8 @@ impl Source {
                                 && task["identity"]["generation"] == *generation)),
                         "Crew report identity mismatch"
                     );
+
+                    checks::enrich(&mut report).await?;
 
                     Ok(report)
                 }
