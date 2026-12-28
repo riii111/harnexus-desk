@@ -36,15 +36,6 @@ function verification(entry: PrGraphEntry, item: Item) {
     }
     if (!current || !Array.isArray(states) || !states.length) return "CI未確認";
     if (
-      all &&
-      (all.total !== states.length ||
-        all.passed !== all.total ||
-        all.pending !== 0 ||
-        all.failed !== 0)
-    ) {
-      return "CI未確認";
-    }
-    if (
       states.some((state) =>
         [
           "FAILURE",
@@ -57,6 +48,15 @@ function verification(entry: PrGraphEntry, item: Item) {
       )
     ) {
       return "CI失敗";
+    }
+    if (
+      all &&
+      (all.total !== states.length ||
+        all.passed !== all.total ||
+        all.pending !== 0 ||
+        all.failed !== 0)
+    ) {
+      return "CI未確認";
     }
     if (states.includes("SKIPPED") || states.includes("NEUTRAL")) return "CIスキップあり";
 

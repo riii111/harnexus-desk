@@ -23,22 +23,32 @@ async fn states(url: &str, head: &str) -> Option<Vec<String>> {
         .output()
         .await
         .ok()?;
-    let result: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let (bytes, status) = match output.status.code()? {
+        0 => (output.stdout, "passed"),
+        3 => (output.stderr, "failed"),
+        _ => return None,
+    };
+    let result: Value = serde_json::from_slice(&bytes).ok()?;
     let data = &result["data"];
-    if !output.status.success()
-        || result["schemaVersion"] != 1
+    if result["schemaVersion"] != 1
         || data["head"] != head
-        || data["status"] != "passed"
+        || data["status"] != status
         || !data["errors"].is_null()
     {
         return None;
     }
 
-    data["checks"]
+    let conclusions: Vec<String> = data["checks"]
         .as_array()?
         .iter()
         .map(|check| check["state"].as_str().map(str::to_owned))
-        .collect()
+        .collect::<Option<_>>()?;
+
+    if status == "failed" && conclusions.iter().all(|state| state == "SUCCESS") {
+        return None;
+    }
+
+    Some(conclusions)
 }
 
 fn targets(task: &Value) -> impl Iterator<Item = (&str, &str)> {

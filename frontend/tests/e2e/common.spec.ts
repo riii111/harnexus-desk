@@ -381,6 +381,10 @@ test("five draft tasks distinguish conflicts, verified goals and observed CI", a
     join(desk, "gh-loupe"),
     `#!/bin/sh
 [ "$1 $2 $4 $5" = "pr checks --wait --head" ] || exit 1
+if [ "$3" = "https://github.com/example/demo/pull/150" ]; then
+  printf '{"schemaVersion":1,"data":{"status":"failed","head":"%s","checks":[{"state":"FAILURE"}]}}' "$6" >&2
+  exit 3
+fi
 printf '{"schemaVersion":1,"data":{"status":"passed","head":"%s","checks":[{"state":"SUCCESS"}]}}' "$6"
 `,
     { mode: 0o700 },
@@ -405,6 +409,7 @@ printf '{"schemaVersion":1,"data":{"status":"passed","head":"%s","checks":[{"sta
     await expect(attention).toContainText("統括役が対応中");
     await expect(attention).toContainText("競合あり");
     await expect(attention).toContainText("CI成功");
+    await expect(page.locator(".card").filter({ hasText: "PR #150" })).toContainText("CI失敗");
     await expect(page.locator(".board")).not.toContainText(parent);
     await expect(page.locator(".board")).not.toContainText("必須チェック");
     await expect(page.locator("footer")).toContainText("目標達成 3 / 5 件");
