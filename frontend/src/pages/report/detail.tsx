@@ -1,3 +1,4 @@
+import type { BoardRow } from "../../features/report/board";
 import type { Row } from "../../features/report/report";
 import { snapshots, type Baselines } from "../../features/report/use-baselines";
 import type { Desk } from "../../features/report/use-report";
@@ -130,9 +131,11 @@ export function Question({ question: q }: { question: CommonQuestion }) {
 export function TaskEvidence({
   row,
   label = "担当の報告・検証結果",
+  technical = false,
 }: {
   row: Row;
   label?: string;
+  technical?: boolean;
 }) {
   const { item, column, status } = row;
 
@@ -157,10 +160,10 @@ export function TaskEvidence({
         )}
       </p>
       {item.blocker && <p>{item.blocker}</p>}
-      {column !== "done" && status && <p>{status}</p>}
-      <h3>担当の報告</h3>
+      {!technical && column !== "done" && status && <p>{status}</p>}
+      {!technical && <h3>担当の報告</h3>}
       <p>
-        <Text text={item.report} />
+        <Text text={technical ? item.technicalReport : item.report} />
       </p>
     </details>
   );
@@ -173,13 +176,16 @@ export function Detail({
   changed,
   showLatest,
 }: {
-  row: Row;
+  row: BoardRow;
   desk: Desk;
   baselines: Baselines;
   changed: boolean;
   showLatest: () => void;
 }) {
   const { item } = row;
+  const validation = Array.from(new Set(item.validation));
+  const logs = validation.filter((line) => line.includes("\n"));
+  const reports = validation.filter((line) => !line.includes("\n"));
   const ref = useScrollPosition(desk.cache.positions, item.key);
 
   useKeyDown(document, (e) => {
@@ -210,7 +216,24 @@ export function Detail({
           更新があります　<button onClick={showLatest}>変更を見る</button>
         </p>
       )}
-      <h2>{item.title}</h2>
+      {row.primary && (
+        <div className="detail-pr">
+          {row.checks.length === 1 && <>PR #{row.primary.url.split("/").pop()} · </>}
+          {row.prLabels[item.pullRequests.indexOf(row.primary)]}
+        </div>
+      )}
+      <h2>{row.title}</h2>
+      <section className={row.conflictText ? "conclusion danger" : "conclusion"}>
+        {row.conflictText && <h3>{row.conflictText}</h3>}
+        {row.action && (
+          <div>
+            {row.action}
+            {row.conflictText && " · マージ前に競合の解消が必要です"}
+          </div>
+        )}
+        <div className={item.completion.verified ? undefined : "muted"}>{row.outcome}</div>
+        {row.note && !row.kinds.length && row.note !== item.progress && <p>{row.note}</p>}
+      </section>
       {item.questions.map((q) => (
         <Question question={q} key={q.id} />
       ))}
@@ -224,13 +247,58 @@ export function Detail({
           )}
         </p>
       ) : null}
+      <section className="report-section">
+        <h3>{item.pulls.length ? "変更内容" : "作業内容"}</h3>
+        <p>
+          <Text text={item.progress} />
+        </p>
+      </section>
+      <section className="report-section">
+        <h3>検証結果</h3>
+        {row.checks.map(({ entry, ci, reviewed }) => (
+          <div key={entry.url} className="signals">
+            {row.checks.length > 1 && <span>PR #{entry.url.split("/").pop()}</span>}
+            <span className={ci === "CI失敗" ? "red" : undefined}>GitHub {ci}</span>
+            {reviewed && <span>独立レビュー LGTM</span>}
+          </div>
+        ))}
+        {reports.length > 0 && (
+          <div className="reported">
+            <div className="muted">担当の報告</div>
+            {reports.map((line) => (
+              <p key={line}>
+                <Text text={line} />
+              </p>
+            ))}
+          </div>
+        )}
+        {!item.validation.length && !row.checks.length && <p>報告なし</p>}
+        {(row.checks.length > 0 || logs.length > 0) && (
+          <details>
+            <summary>検証の詳細</summary>
+            {logs.map((line) => (
+              <p key={line}>
+                <Text text={line} />
+              </p>
+            ))}
+            {row.checks.map(({ entry, required }) => (
+              <div key={entry.url}>
+                <p>
+                  PR #{entry.url.split("/").pop()} · {required}
+                </p>
+                <p>対象版: {entry.snapshot?.head || "未確認"}</p>
+              </div>
+            ))}
+          </details>
+        )}
+      </section>
+      <TaskEvidence row={row} label="技術情報" technical />
       {item.pulls.map(({ url }) => (
-        <p key={url}>
-          <External href={url}>PR #{url.split("/").pop()} ↗</External>{" "}
+        <p className="pr-links" key={url}>
+          <External href={url}>PR #{url.split("/").pop()} を開く ↗</External>{" "}
           <External href={url + "/files"}>差分を見る ↗</External>
         </p>
       ))}
-      <TaskEvidence row={row} />
     </aside>
   );
 }

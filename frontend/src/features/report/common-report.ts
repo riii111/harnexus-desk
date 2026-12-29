@@ -16,13 +16,14 @@ export function coverageMissing(value: string | undefined) {
   return value !== undefined && !["complete", "observed", "reported"].includes(value);
 }
 
-function withReview(entry: PrGraphEntry, task: CommonTask): PrGraphEntry {
+export function currentObservation(entry: PrGraphEntry, task: CommonTask) {
   const snapshot = entry.snapshot;
-  if (!snapshot?.head || !Array.isArray(task.observations)) return entry;
+  if (!snapshot?.head || !Array.isArray(task.observations)) return undefined;
   const matches = task.observations.filter(
     (row) => typeof row?.url === "string" && row.url.toLowerCase() === entry.url.toLowerCase(),
   );
-  const pr = matches.length === 1 ? matches[0].observation?.pr : undefined;
+  const row = matches.length === 1 ? matches[0] : undefined;
+  const pr = row?.observation?.pr;
   if (
     !pr ||
     pr.head !== snapshot.head ||
@@ -30,9 +31,16 @@ function withReview(entry: PrGraphEntry, task: CommonTask): PrGraphEntry {
     pr.draft !== snapshot.draft ||
     pr.mergeState !== snapshot.merge
   ) {
-    return entry;
+    return undefined;
   }
 
+  return { pr, review: row?.review };
+}
+
+function withReview(entry: PrGraphEntry, task: CommonTask): PrGraphEntry {
+  const snapshot = entry.snapshot;
+  const pr = currentObservation(entry, task)?.pr;
+  if (!snapshot || !pr) return entry;
   const contradictory =
     (snapshot.reviewDecision !== undefined && snapshot.reviewDecision !== pr.reviewDecision) ||
     (snapshot.unresolvedThreads !== undefined &&
@@ -95,11 +103,9 @@ export function project(report: CommonReport): Report {
       merge: "マージ",
       unknown: "目標不明",
     }[task.completion.target];
-    const reportLines = [
+    const technicalLines = [
       `目標: ${task.goal}`,
-      `進捗: ${task.progress}`,
       ...task.artifacts.map((x) => `成果物: ${x}`),
-      ...task.validation.map((x) => `検証: ${x}`),
       `担当の申告: ${task.completion.claimed}`,
       ...Object.entries(task.coverage || {})
         .filter(([, value]) => coverageMissing(value))
@@ -131,7 +137,12 @@ export function project(report: CommonReport): Report {
       pulls,
       target,
       actor,
-      report: reportLines.join("\n"),
+      technicalReport: technicalLines.join("\n"),
+      report: [
+        `進捗: ${task.progress}`,
+        ...task.validation.map((x) => `検証: ${x}`),
+        ...technicalLines,
+      ].join("\n"),
     };
   });
 

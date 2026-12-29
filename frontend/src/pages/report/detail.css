@@ -346,3 +346,146 @@
 :root:has([data-theme="dark"]) .review-actions .review-primary {
   color: #201a35;
 }
+#live-root:has(.board) {
+  &[data-theme="dark"] {
+    --accent: #bdaae8;
+    --red: #e594a5;
+  }
+  & .logo {
+    padding: 0;
+    background: none;
+  }
+  & .blank {
+    border: 0;
+    text-align: left;
+    padding: 15px 4px;
+    font-size: 13px;
+  }
+  & .lane > h2 {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+  }
+  & .lane > h2 span {
+    background: none;
+    padding: 0;
+  }
+}
+.card {
+  cursor: pointer;
+  border-radius: 8px;
+  box-shadow: none;
+  & .pr-mark:hover {
+    text-decoration: underline;
+  }
+  & .pr-mark {
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--accent);
+  }
+  & strong {
+    margin: 8px 0 10px;
+    line-height: 1.45;
+  }
+  & p {
+    font-size: 13px;
+    margin-top: 8px;
+    overflow-wrap: anywhere;
+  }
+}
+.card.conflicted {
+  border-left: 2px solid var(--red);
+}
+.signals,
+.card-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 12px;
+  font-weight: 450;
+  overflow-wrap: anywhere;
+}
+.signals {
+  color: var(--muted);
+  gap: 4px 0;
+  & span + span::before {
+    content: "·";
+    margin: 0 8px;
+    color: var(--muted);
+  }
+}
+.signals + .signals {
+  margin-top: 5px;
+}
+.card-next {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.conflict-line {
+  margin-top: 10px;
+  font-weight: 650;
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+#detail {
+  & .conclusion {
+    padding: 4px 0 4px 14px;
+    border-left: 2px solid var(--line);
+    display: grid;
+    gap: 5px;
+  }
+  & .danger {
+    border-color: var(--red);
+  }
+  & .danger h3 {
+    color: var(--red);
+    font-size: 16px;
+  }
+  & .report-section {
+    margin: 20px 0 12px;
+  }
+  & .report-section h3 {
+    font-size: 16px;
+    margin-bottom: 8px;
+  }
+  & .signals {
+    font-size: 14px;
+  }
+  & .reported {
+    margin-top: 12px;
+    font-size: 13px;
+  }
+  & .reported p {
+    margin: 5px 0;
+    padding-left: 12px;
+    border-left: 2px solid var(--line);
+  }
+  & details {
+    border-top: 1px solid var(--line);
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+  & summary {
+    color: var(--accent);
+    cursor: pointer;
+  }
+}
+.detail-pr {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 22px;
+}
+#detail .pr-links {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+  flex-wrap: wrap;
+}
+.pr-links a {
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+}

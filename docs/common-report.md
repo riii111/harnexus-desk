@@ -10,6 +10,10 @@
 - `questions`: 質問 ID、宛先、種別、本文、選択肢。ID はタスク内で一意にする。
 - `pullRequests`: GitHub PR の URL と任意の状態・依存先。依存先も入力に含める。同じ URL の情報は全タスクで一致させる。
 
+カンバンの「目標達成」は `completion.verified` が真の作業を数える。達成後に競合した作業は「要対応」に移っても達成件数に含む。
+
+PR の `runChecks` には、検査したコミットの `head` と全検査の結果を並べた `states` を指定できる。例は `{"head":"abc123","states":["SUCCESS","SUCCESS"]}`。表示中の `snapshot.head` と一致し、全件の成功を確認できたときに「CI成功」と表示する。集計だけではスキップを区別できない。ファイル入力では GitHub へ問い合わせない。
+
 生成側は確認できない情報を確認済みとして出力しない。`nextActor` は `person`、`coordinator`、`worker`、`none`、`unknown` のいずれか。空文字ではなく不明を表す値を使う。情報取得に失敗したときは空の報告を出さず、生成元の失敗として扱う。
 
 `merge` は到達目標を表す。マージの許可は別に確認する。
@@ -19,6 +23,7 @@ Desk は各タスクから `revision` を生成し、表示時刻とは別に既
 ## Crew から照会する
 
 `harnexus-desk report --parent PARENT --generation GENERATION --desk DESK` は `harnexus-crew reports` の結果を表示する。
+Crew が報告した未マージの PR で全検査が集計上成功している場合、Desk は `gh-loupe pr checks` で対象コミットの個別結果を照会する。取得できない場合も報告は表示し、CI は未確認とする。
 停止後も親 ID と元の世代を指定する。回答や追加相談は親のチャットで行う。
 
 同じ画面の取得結果は最大10秒間共有し、取得中の重複照会をまとめる。既読の保存時は最新の報告を取得し、表示した版と照合する。

@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 
 import type { Report, CommonReport, Item } from "../../shared/api/report";
 import { prGraphRelations } from "../../shared/lib/pr-graph";
+import { boardRow } from "./board";
 import { project } from "./common-report";
 import { columns, describe } from "./report";
 import type { Baseline } from "./use-baselines";
@@ -110,7 +111,7 @@ export function useReport() {
 
   const relations = prGraphRelations(state.prGraph);
   const items = state.items
-    .map((item) => describe(state, item, relations))
+    .map((item) => boardRow(describe(state, item, relations)))
     .sort((a, b) => Number(b.kinds.includes("decision")) - Number(a.kinds.includes("decision")));
   const unread = items.filter((row) => row.unread);
 
