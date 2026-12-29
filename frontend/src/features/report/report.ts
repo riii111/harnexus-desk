@@ -1,12 +1,12 @@
 import type { Item, Report } from "../../shared/api/report.ts";
 import { prGraphRelations, prStatus } from "../../shared/lib/pr-graph.ts";
 
-export const columns: [string, string][] = [
+export const columns = [
   ["self", "要対応"],
   ["work", "進行中"],
   ["merge", "マージ可能"],
   ["done", "完了"],
-];
+] as const;
 
 export function describe(state: Report, item: Item, relations = prGraphRelations(state.prGraph)) {
   const { pulls, questions, nextActor, blocker, completion } = item;

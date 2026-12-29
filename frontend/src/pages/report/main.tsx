@@ -1,4 +1,7 @@
 import {
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
   Columns3,
   Workflow,
   Sunrise,
@@ -183,7 +186,7 @@ function App() {
     );
   });
   const done = visible.filter((row) => row.item.completion.verified).length;
-  const colors = ["orange", "blue", "cyan", "green"];
+  const laneIcons = { self: CircleAlert, work: CircleDashed, merge: GitMerge, done: CircleCheck };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -321,13 +324,14 @@ function App() {
           ) : (
             <LayoutGroup>
               <div className="board">
-                {snapshot.columns.map(([key, label], index) => {
+                {snapshot.columns.map(([key, label]) => {
+                  const LaneIcon = laneIcons[key];
                   const group = visible.filter((row) => row.lane === key);
 
                   return (
                     <section key={key} className="lane">
                       <h2>
-                        <i className={colors[index]} />
+                        <LaneIcon size={16} aria-hidden="true" className="muted" />
                         {label}
                         <span>{group.length}</span>
                       </h2>
@@ -393,7 +397,7 @@ function App() {
                                     href={pr}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className={`pr-mark ${status}`}
+                                    className="pr-mark"
                                     onClick={(event) => event.stopPropagation()}
                                   >
                                     <Icon size={14} />
@@ -401,7 +405,7 @@ function App() {
                                   </a>
                                 )}
                                 {unread && (
-                                  <span className="ml-auto purple" aria-label="未読">
+                                  <span className="ml-auto" aria-label="未読">
                                     ●
                                   </span>
                                 )}
@@ -409,24 +413,16 @@ function App() {
                               <strong>{title}</strong>
                               {checks.map(({ entry, ci, reviewed }, i) => (
                                 <div className="signals" key={entry.url}>
-                                  <span className="badge purple">{prLabels[i]}</span>
-                                  <span
-                                    className={
-                                      ci === "CI成功" ? "green" : ci === "CI失敗" ? "red" : "muted"
-                                    }
-                                  >
-                                    {ci}
-                                  </span>
-                                  {reviewed && <span className="green">独立レビュー済み</span>}
+                                  <span>{prLabels[i]}</span>
+                                  <span className={ci === "CI失敗" ? "red" : undefined}>{ci}</span>
+                                  {reviewed && <span>独立レビュー済み</span>}
                                 </div>
                               ))}
                               {conflictText && <div className="conflict-line">{conflictText}</div>}
                               {(action || item.completion.verified) && (
                                 <div className="card-next">
-                                  {item.completion.verified && (
-                                    <span className="green">{outcome}</span>
-                                  )}
-                                  {action && <span className={colors[index]}>{action}</span>}
+                                  {item.completion.verified && <span>{outcome}</span>}
+                                  {action && <span>{action}</span>}
                                 </div>
                               )}
                               {note && <p>{note}</p>}

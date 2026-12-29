@@ -231,7 +231,7 @@ export function Detail({
             {row.conflictText && " · マージ前に競合の解消が必要です"}
           </div>
         )}
-        <div className={item.completion.verified ? "green" : "muted"}>{row.outcome}</div>
+        <div className={item.completion.verified ? undefined : "muted"}>{row.outcome}</div>
         {row.note && !row.kinds.length && row.note !== item.progress && <p>{row.note}</p>}
       </section>
       {item.questions.map((q) => (
@@ -258,10 +258,8 @@ export function Detail({
         {row.checks.map(({ entry, ci, reviewed }) => (
           <div key={entry.url} className="signals">
             {row.checks.length > 1 && <span>PR #{entry.url.split("/").pop()}</span>}
-            <span className={ci === "CI成功" ? "green" : ci === "CI失敗" ? "red" : "muted"}>
-              GitHub {ci}
-            </span>
-            {reviewed && <span className="green">独立レビュー LGTM</span>}
+            <span className={ci === "CI失敗" ? "red" : undefined}>GitHub {ci}</span>
+            {reviewed && <span>独立レビュー LGTM</span>}
           </div>
         ))}
         {reports.length > 0 && (
