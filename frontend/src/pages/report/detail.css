@@ -347,24 +347,9 @@
   color: #201a35;
 }
 #live-root:has(.board) {
-  background: var(--page);
-  color: var(--ink);
-  --accent: #394c60;
-  --soft: #eef0f2;
-  --page: #f6f7f8;
-  --line: #dce0e4;
-  --ink: #24282c;
-  --muted: #59636e;
-  --red: #a13d30;
   &[data-theme="dark"] {
-    --page: #18191b;
-    --panel: #222427;
-    --line: #36393d;
-    --ink: #e4e5e7;
-    --muted: #acb0b6;
-    --accent: #c7cdd5;
-    --soft: #303338;
-    --red: #e9a28c;
+    --accent: #bdaae8;
+    --red: #e594a5;
   }
   & .logo {
     padding: 0;
